@@ -1,11 +1,12 @@
 /**
- * 生成微信转发卡片封面（5:4）
- * 关键信息画在图上：菜名大字 + 上传者 + 品牌，一眼可见
+ * 生成微信转发卡片封面（严格 5:4）
+ * 菜图按菜单卡片同样的 aspectFill：等比放大后垂直/水平居中裁切
+ * 必须输出 5:4，否则微信会再裁一次（常偏顶部）
  */
 
-/** 卡片宽（px，逻辑像素） */
+/** 卡片宽（px） */
 const W = 500
-/** 卡片高 */
+/** 卡片高（微信分享图建议 5:4） */
 const H = 400
 /** 底部信息条高度 */
 const BAR = 118
@@ -22,24 +23,38 @@ function ellipsis(text, max) {
 }
 
 /**
- * 把网络/本地图拉成可画到 canvas 的本地路径
+ * 把网络/本地图拉成可画到 canvas 的本地路径 + 尺寸
  * @param {string} src
- * @returns {Promise<string>}
+ * @returns {Promise<{ path: string, width: number, height: number }>}
  */
-function resolveImagePath(src) {
+function resolveImageInfo(src) {
 	const url = String(src || '').trim()
 	if (!url) return Promise.reject(new Error('无图'))
 	return new Promise((resolve, reject) => {
 		uni.getImageInfo({
 			src: url,
-			success: (res) => resolve(res.path || url),
+			success: (res) =>
+				resolve({
+					path: res.path || url,
+					width: Number(res.width) || 0,
+					height: Number(res.height) || 0
+				}),
 			fail: () => {
-				// 失败再试下载（部分域名 getImageInfo 不稳）
 				uni.downloadFile({
 					url,
 					success: (d) => {
 						if (d.statusCode >= 200 && d.statusCode < 300 && d.tempFilePath) {
-							resolve(d.tempFilePath)
+							uni.getImageInfo({
+								src: d.tempFilePath,
+								success: (res) =>
+									resolve({
+										path: res.path || d.tempFilePath,
+										width: Number(res.width) || 0,
+										height: Number(res.height) || 0
+									}),
+								fail: () =>
+									resolve({ path: d.tempFilePath, width: 0, height: 0 })
+							})
 						} else reject(new Error('下载封面失败'))
 					},
 					fail: reject
@@ -50,13 +65,67 @@ function resolveImagePath(src) {
 }
 
 /**
+ * aspectFill 居中铺满（只用 5 参数 drawImage，兼容性更好）
+ * 放大后用负偏移让画面垂直/水平居中，画布外自动裁掉
+ * @param {object} ctx
+ * @param {string} path
+ * @param {number} iw
+ * @param {number} ih
+ * @param {number} dw
+ * @param {number} dh
+ */
+function drawImageCover(ctx, path, iw, ih, dw, dh) {
+	if (!iw || !ih) {
+		ctx.drawImage(path, 0, 0, dw, dh)
+		return
+	}
+	const scale = Math.max(dw / iw, dh / ih)
+	const tw = iw * scale
+	const th = ih * scale
+	// 负值 = 超出画布部分被裁掉 → 视觉上居中
+	const tx = (dw - tw) / 2
+	const ty = (dh - th) / 2
+	ctx.drawImage(path, tx, ty, tw, th)
+}
+
+/**
+ * 导出 canvas 为临时 jpg
+ * @param {string} canvasId
+ * @param {object} component
+ * @returns {Promise<string>}
+ */
+function exportCanvas(canvasId, component) {
+	return new Promise((resolve, reject) => {
+		uni.canvasToTempFilePath(
+			{
+				canvasId,
+				x: 0,
+				y: 0,
+				width: W,
+				height: H,
+				destWidth: W * 2,
+				destHeight: H * 2,
+				fileType: 'jpg',
+				quality: 0.92,
+				success: (res) => {
+					if (res && res.tempFilePath) resolve(res.tempFilePath)
+					else reject(new Error('导出分享图失败'))
+				},
+				fail: reject
+			},
+			component
+		)
+	})
+}
+
+/**
  * 在指定 canvas 上绘制菜品分享图，返回临时路径
  * @param {object} opts
  * @param {string} opts.canvasId 页面里 canvas-id
- * @param {object} opts.component 页面 this（createCanvasContext 需要）
+ * @param {object} opts.component 页面 this
  * @param {string} opts.imageSrc 菜图
- * @param {string} opts.title 菜名（主信息）
- * @param {string} [opts.subtitle] 副文案，如「大灰灰 上传」
+ * @param {string} opts.title 菜名
+ * @param {string} [opts.subtitle] 副文案
  * @returns {Promise<string>} tempFilePath
  */
 export function makeDishShareCard(opts) {
@@ -66,22 +135,19 @@ export function makeDishShareCard(opts) {
 	const subtitle = ellipsis(opts.subtitle || '', 18)
 	const fallback = '/static/dish-default.png'
 
-	return resolveImagePath(opts.imageSrc || fallback)
-		.catch(() => resolveImagePath(fallback))
+	return resolveImageInfo(opts.imageSrc || fallback)
+		.catch(() => resolveImageInfo(fallback))
 		.then(
-			(localPath) =>
+			(img) =>
 				new Promise((resolve, reject) => {
 					const ctx = uni.createCanvasContext(canvasId, component)
 
-					// 底色
 					ctx.setFillStyle('#F9F8F2')
 					ctx.fillRect(0, 0, W, H)
 
-					// 封面铺满上半（略压一点给底栏）
-					const imgH = H - BAR + 24
-					ctx.drawImage(localPath, 0, 0, W, imgH)
+					// 整卡 5:4 居中裁切（与菜单 aspectFill 一致）
+					drawImageCover(ctx, img.path, img.width, img.height, W, H)
 
-					// 底部渐变遮罩：保证白字可读
 					const grd = ctx.createLinearGradient(0, H - BAR - 40, 0, H)
 					grd.addColorStop(0, 'rgba(15,26,61,0)')
 					grd.addColorStop(0.35, 'rgba(15,26,61,0.55)')
@@ -89,7 +155,6 @@ export function makeDishShareCard(opts) {
 					ctx.setFillStyle(grd)
 					ctx.fillRect(0, H - BAR - 40, W, BAR + 40)
 
-					// 品牌小标
 					ctx.setFillStyle('#1244CC')
 					ctx.fillRect(24, H - BAR + 18, 56, 22)
 					ctx.setFillStyle('#FFFFFF')
@@ -97,13 +162,11 @@ export function makeDishShareCard(opts) {
 					ctx.setTextBaseline('middle')
 					ctx.fillText('吃席啦', 30, H - BAR + 29)
 
-					// 菜名（一眼主信息）
 					ctx.setFillStyle('#FFFFFF')
 					ctx.setFontSize(28)
 					ctx.setTextBaseline('top')
 					ctx.fillText(title, 24, H - BAR + 48)
 
-					// 上传者
 					if (subtitle) {
 						ctx.setFillStyle('rgba(255,255,255,0.82)')
 						ctx.setFontSize(14)
@@ -111,22 +174,10 @@ export function makeDishShareCard(opts) {
 					}
 
 					ctx.draw(false, () => {
+						// 等一帧再导出，避免图未解码完 / 离屏 canvas 空白
 						setTimeout(() => {
-							uni.canvasToTempFilePath(
-								{
-									canvasId,
-									width: W,
-									height: H,
-									destWidth: W * 2,
-									destHeight: H * 2,
-									fileType: 'jpg',
-									quality: 0.92,
-									success: (res) => resolve(res.tempFilePath),
-									fail: reject
-								},
-								component
-							)
-						}, 80)
+							exportCanvas(canvasId, component).then(resolve).catch(reject)
+						}, 200)
 					})
 				})
 		)
