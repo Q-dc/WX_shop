@@ -42,12 +42,12 @@
 			</swiper>
 
 			<view class="cta-row" :style="{ paddingRight: headerPaddingRight + 'px' }">
-				<button class="cta" @tap="onCreate">
+				<button v-if="showActions" class="cta" @tap="onCreate">
 					<text class="cta-plus">+</text>
 					<text class="cta-txt">发起吃席计划</text>
 				</button>
 				<!-- 真实轮播指示点 -->
-				<view class="dots">
+				<view class="dots" :class="{ alone: !showActions }">
 					<view
 						v-for="(slide, idx) in heroSlides"
 						:key="'d' + idx"
@@ -58,7 +58,8 @@
 			</view>
 		</view>
 
-		<view class="sec">
+		<!-- login_actions_visible=false：隐藏待吃席整块 -->
+		<view v-if="showActions" class="sec">
 			<view class="sec-head">
 				<text class="sec-title">待吃席</text>
 				<text class="sec-count">{{ plans.length }} 个计划</text>
@@ -88,6 +89,7 @@ import EmptyState from '@/components/empty-state.vue'
 import { ensureAuthReady, isLoggedIn, isGuest, requireLogin } from '@/api/auth.js'
 import { fetchActivePlans } from '@/api/plan.js'
 import { fetchHeroImageUrls } from '@/api/dish.js'
+import { fetchLoginActionsVisible } from '@/api/settings.js'
 import { getCapsuleSafeArea } from '@/utils/safe-area.js'
 import { withLoading } from '@/utils/loading.js'
 import {
@@ -165,10 +167,12 @@ export default {
 			/** 列表请求中 */
 			loading: false,
 			/** 上次列表拉取时间戳，短时跳过 */
-			lastFetchAt: 0
+			lastFetchAt: 0,
+			/** 发起/待吃席/底栏：跟 login_actions_visible */
+			showActions: false
 		}
 	},
-	onShow() {
+	async onShow() {
 		if (!isLoggedIn() && !isGuest()) {
 			uni.reLaunch({ url: '/pages/login/login' })
 			return
@@ -177,22 +181,30 @@ export default {
 		this.headerPaddingTop = safe.headerPaddingTop
 		this.headerPaddingRight = safe.headerPaddingRight
 		this.heroHeight = 300 + Math.max(0, safe.headerPaddingTop - 20)
+		try {
+			this.showActions = await fetchLoginActionsVisible()
+		} catch (e) {
+			this.showActions = false
+		}
+		this.loadHeroImages(false)
+		// 开关关闭：不拉待吃席列表
+		if (!this.showActions) return
 		const cached = readCache(HOME_CACHE_KEY, { maxAgeMs: HOME_CACHE_TTL })
 		if (!this.plans.length && cached && cached.length) this.plans = cached
 		if (isLoggedIn()) {
 			ensureAuthReady().catch(() => {})
 		}
-		this.loadHeroImages(false)
-		// 短时内重复进入可跳过；缓存被席变更清掉后必须重拉
 		const fresh = this.lastFetchAt && Date.now() - this.lastFetchAt < 45000
 		if (fresh && this.plans.length && cached) return
 		this.reload(!!this.plans.length)
 	},
 	onPullDownRefresh() {
 		this.loadHeroImages(true)
-		this.reload(true)
+		if (this.showActions) this.reload(true)
+		else uni.stopPullDownRefresh()
 	},
 	onReachBottom() {
+		if (!this.showActions) return
 		this.loadMore()
 	},
 	methods: {
@@ -455,6 +467,10 @@ export default {
 	display: flex;
 	align-items: center;
 	gap: 6px;
+}
+/* 无发起按钮时指示点靠右 */
+.dots.alone {
+	margin-left: auto;
 }
 .dot {
 	width: 8px;

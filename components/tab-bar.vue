@@ -1,6 +1,6 @@
 <template>
-	<!-- 底部导航：对齐 Figma BottomBar -->
-	<view class="tabbar">
+	<!-- 底部导航；login_actions_visible=false 时整栏隐藏 -->
+	<view v-if="visible" class="tabbar">
 		<view
 			v-for="item in tabs"
 			:key="item.path"
@@ -15,6 +15,8 @@
 </template>
 
 <script>
+import { fetchLoginActionsVisible } from '@/api/settings.js'
+
 export default {
 	props: {
 		/** 当前页路径 */
@@ -22,7 +24,9 @@ export default {
 	},
 	data() {
 		return {
-			/** 三个主 Tab（图标对齐 Figma） */
+			/** 是否显示底栏 */
+			visible: false,
+			/** 三个主 Tab */
 			tabs: [
 				{ path: '/pages/home/home', label: '吃席', icon: '🍽' },
 				{ path: '/pages/menu/menu', label: '菜单', icon: '📖' },
@@ -30,7 +34,18 @@ export default {
 			]
 		}
 	},
+	created() {
+		this.refreshVisible()
+	},
 	methods: {
+		/** 按开关刷新显隐 */
+		async refreshVisible() {
+			try {
+				this.visible = await fetchLoginActionsVisible()
+			} catch (e) {
+				this.visible = false
+			}
+		},
 		/** 切换 Tab */
 		go(path) {
 			if (path === this.current) return
