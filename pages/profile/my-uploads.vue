@@ -1,12 +1,17 @@
 <template>
 	<!-- 我上传的菜：下拉刷新 + 触底分页 -->
 	<view class="page">
-		<nav-bar title="我上传的菜" action-text="上传" fallback="/pages/profile/profile" @action="onCreate" />
+		<nav-bar
+			title="我上传的菜"
+			:action-text="canMutate ? '上传' : ''"
+			fallback="/pages/profile/profile"
+			@action="onCreate"
+		/>
 		<view class="grid" v-if="dishes.length">
 			<view class="cell" v-for="item in dishes" :key="item.id">
 				<dish-card
 					:dish="item"
-					:show-edit="true"
+					:show-edit="canMutate"
 					@open="goDetail(item)"
 					@edit="goEdit(item)"
 				/>
@@ -14,7 +19,7 @@
 					<text class="vis" :class="{ private: item.is_public === false }">
 						{{ item.is_public === false ? '仅自己可见' : '公开' }}
 					</text>
-					<text class="del" @tap="onDelete(item)">删除</text>
+					<text v-if="canMutate" class="del" @tap="onDelete(item)">删除</text>
 				</view>
 			</view>
 		</view>
@@ -22,7 +27,7 @@
 			v-else-if="!loading"
 			icon="🥢"
 			title="还没上传过菜"
-			action-text="上传一道"
+			:action-text="canMutate ? '上传一道' : ''"
 			@action="onCreate"
 		/>
 		<view v-if="dishes.length" class="more-tip">
@@ -40,6 +45,7 @@ import { requireLogin } from '@/api/auth.js'
 import { fetchMyDishes, softDeleteDish } from '@/api/dish.js'
 import { withLoading } from '@/utils/loading.js'
 import { markDirty, MENU_CACHE_KEY } from '@/utils/cache.js'
+import { fetchLoginActionsVisible, peekLoginActionsVisible } from '@/api/settings.js'
 
 export default {
 	components: { NavBar, DishCard, EmptyState },
@@ -54,11 +60,18 @@ export default {
 			/** 首屏/刷新中 */
 			loading: false,
 			/** 触底加载中 */
-			loadingMore: false
+			loadingMore: false,
+			/** 是否允许上传/编辑/删除 */
+			canMutate: peekLoginActionsVisible()
 		}
 	},
 	onShow() {
 		if (!requireLogin({ replace: true })) return
+		fetchLoginActionsVisible()
+			.then((v) => {
+				this.canMutate = v
+			})
+			.catch(() => {})
 		this.reload()
 	},
 	onPullDownRefresh() {

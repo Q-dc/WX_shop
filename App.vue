@@ -1,9 +1,12 @@
 <script>
 import { ensureAuthReady, isLoggedIn } from '@/api/auth.js'
+import { fetchLoginActionsVisible } from '@/api/settings.js'
 
 export default {
 	async onLaunch() {
 		console.log('吃席啦')
+		// 预拉开关写本地缓存，首页首屏不闪
+		fetchLoginActionsVisible().catch(() => {})
 		// 启动立刻挂 token；临近过期后台续签，不挡页面
 		if (isLoggedIn()) {
 			try {

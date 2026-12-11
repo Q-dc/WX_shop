@@ -21,7 +21,8 @@
 			<view class="sheet">
 				<view class="title-row">
 					<text class="name">{{ dish.name }}</text>
-					<view v-if="showActions && isOwner" class="edit-btn" @tap="goEdit">
+					<!-- 编辑入口跟开关 -->
+					<view v-if="canMutate && isOwner" class="edit-btn" @tap="goEdit">
 						<text class="edit-txt">修改菜品</text>
 					</view>
 				</view>
@@ -55,21 +56,21 @@
 					<text class="copy">复制</text>
 				</view>
 
-				<!-- 分享/套模板/管理：开关关闭时隐藏（审核 UGC） -->
-				<view v-if="showActions" class="tool-row">
+				<!-- 分享保留；套模板/可见性/删除属新增编辑删除入口 -->
+				<view class="tool-row">
 					<button class="tool-btn share" open-type="share">分享给好友</button>
-					<button v-if="!isOwner" class="tool-btn primary" @tap="onUseTemplate">使用这道菜</button>
-					<button v-if="isOwner" class="tool-btn" @tap="onTogglePublic">
+					<button v-if="canMutate && !isOwner" class="tool-btn primary" @tap="onUseTemplate">使用这道菜</button>
+					<button v-if="canMutate && isOwner" class="tool-btn" @tap="onTogglePublic">
 						{{ dish.is_public !== false ? '设为仅自己可见' : '设为所有人可见' }}
 					</button>
-					<button v-if="isOwner" class="tool-btn danger-outline" @tap="onDelete">删除菜品</button>
+					<button v-if="canMutate && isOwner" class="tool-btn danger-outline" @tap="onDelete">删除菜品</button>
 				</view>
-				<text v-if="showActions && isOwner && dish.is_public === false" class="private-tip">
+				<text v-if="canMutate && isOwner && dish.is_public === false" class="private-tip">
 					当前仅自己可见，分享后好友可能打不开；可先「设为所有人可见」
 				</text>
 			</view>
 
-			<view v-if="showActions" class="actions">
+			<view class="actions">
 				<view class="act" @tap="onLike">
 					<text class="ico" :class="{ on: liked }">{{ liked ? '♥' : '♡' }}</text>
 					<text class="num">{{ dish.like_count || 0 }}</text>
@@ -84,8 +85,8 @@
 				</view>
 			</view>
 
-			<!-- 评论区：开关关闭时整块隐藏 -->
-			<view v-if="showActions" class="sec">
+			<!-- 评论浏览与发送保留 -->
+			<view class="sec">
 				<text class="sec-title">全部评论 {{ cmtCount }}</text>
 				<view v-for="item in cmtList" :key="item.id" class="comment-row cardish">
 					<view class="c-avatar" :style="{ background: avatarColor(item.user_id) }" @tap="goCommentUser(item)">
@@ -152,7 +153,7 @@ import { dishCover, DISH_DEFAULT, platformLabel, formatCommentTime } from '@/uti
 import { withLoading } from '@/utils/loading.js'
 import { markDirty, MENU_CACHE_KEY } from '@/utils/cache.js'
 import { makeDishShareCard, dishShareTitle } from '@/utils/share-card.js'
-import { fetchLoginActionsVisible } from '@/api/settings.js'
+import { fetchLoginActionsVisible, peekLoginActionsVisible } from '@/api/settings.js'
 
 const AVATAR_COLORS = ['#1244CC', '#E8332A', '#F5A623', '#2E7D32', '#6A1B9A', '#00838F']
 
@@ -178,8 +179,8 @@ export default {
 			shareCardPath: '',
 			/** 正在生成封面 */
 			shareCardBusy: false,
-			/** 分享/评论/点赞等：跟 login_actions_visible */
-			showActions: false
+			/** 是否允许新增/编辑/删除入口 */
+			canMutate: peekLoginActionsVisible()
 		}
 	},
 	computed: {
@@ -212,12 +213,12 @@ export default {
 		this.dishId = (query && query.id) || ''
 		this.cmtList = []
 	},
-	async onShow() {
-		try {
-			this.showActions = await fetchLoginActionsVisible()
-		} catch (e) {
-			this.showActions = false
-		}
+	onShow() {
+		fetchLoginActionsVisible()
+			.then((v) => {
+				this.canMutate = v
+			})
+			.catch(() => {})
 		if (isLoggedIn()) ensureAuthReady().catch(() => {})
 		this.load()
 	},

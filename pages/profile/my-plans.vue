@@ -7,8 +7,8 @@
 			<empty-state
 				v-if="!plans.length && !loading"
 				title="你还没有发起吃席"
-				desc="从首页开始一场"
-				action-text="发起吃席计划"
+				:desc="canMutate ? '从首页开始一场' : ''"
+				:action-text="canMutate ? '发起吃席计划' : ''"
 				@action="onCreate"
 			/>
 		</view>
@@ -22,6 +22,7 @@ import EmptyState from '@/components/empty-state.vue'
 import { requireLogin } from '@/api/auth.js'
 import { fetchMyPlans } from '@/api/plan.js'
 import { withLoading } from '@/utils/loading.js'
+import { fetchLoginActionsVisible, peekLoginActionsVisible } from '@/api/settings.js'
 
 export default {
 	components: { NavBar, PlanCard, EmptyState },
@@ -30,11 +31,18 @@ export default {
 			/** 我的吃席 */
 			plans: [],
 			/** 加载中 */
-			loading: false
+			loading: false,
+			/** 是否允许发起 */
+			canMutate: peekLoginActionsVisible()
 		}
 	},
 	onShow() {
 		if (!requireLogin({ replace: true })) return
+		fetchLoginActionsVisible()
+			.then((v) => {
+				this.canMutate = v
+			})
+			.catch(() => {})
 		this.load()
 	},
 	onPullDownRefresh() {

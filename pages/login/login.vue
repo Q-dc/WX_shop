@@ -1,27 +1,18 @@
 <template>
-	<!-- 微信 openid 一键登录；底部说明/按钮由 app_settings 控制显隐 -->
+	<!-- 登录页固定展示完整登录区，不读 login_actions_visible -->
 	<view class="page">
 		<view class="hero">
 			<text class="brand">吃席啦</text>
 			<text class="en">SUNDAY TABLE</text>
 			<text class="title">今晚吃点热闹的</text>
-			<text v-if="showLogin" class="desc">{{ descText }}</text>
+			<text class="desc">{{ descText }}</text>
 		</view>
 
-		<!-- login_actions_visible=false：只留「去看看」；true：完整登录区 -->
 		<view class="actions">
-			<button
-				v-if="showLogin"
-				class="btn btn-primary"
-				:loading="loading"
-				:disabled="loading"
-				@tap="onLogin"
-			>
+			<button class="btn btn-primary" :loading="loading" :disabled="loading" @tap="onLogin">
 				微信一键登录
 			</button>
-			<button class="btn btn-ghost" :disabled="loading" @tap="onSkip">
-				{{ showLogin ? '暂不登录' : '去看看' }}
-			</button>
+			<button class="btn btn-ghost" :disabled="loading" @tap="onSkip">暂不登录</button>
 		</view>
 	</view>
 </template>
@@ -34,7 +25,6 @@ import {
 	enterAsGuest,
 	consumePendingRedirect
 } from '@/api/auth.js'
-import { fetchLoginActionsVisible } from '@/api/settings.js'
 
 export default {
 	data() {
@@ -42,9 +32,7 @@ export default {
 			/** 登录请求中 */
 			loading: false,
 			/** 是否来自吃席详情（分享/加入） */
-			fromPlan: false,
-			/** 是否显示微信登录+说明（默认 false） */
-			showLogin: false
+			fromPlan: false
 		}
 	},
 	computed: {
@@ -65,13 +53,7 @@ export default {
 			await restoreSession()
 			if (isLoggedIn()) {
 				this.goAfterAuth()
-				return
 			}
-		}
-		try {
-			this.showLogin = await fetchLoginActionsVisible()
-		} catch (e) {
-			this.showLogin = false
 		}
 	},
 	methods: {

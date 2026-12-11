@@ -37,8 +37,8 @@
 			v-else-if="!loading"
 			icon="🥢"
 			title="菜单还是空的"
-			:desc="showActions ? '上传一道你会做的菜' : '稍后再来看看'"
-			:action-text="showActions ? '上传菜品' : ''"
+			:desc="canMutate ? '上传一道你会做的菜' : '稍后再来看看'"
+			:action-text="canMutate ? '上传菜品' : ''"
 			@action="onUpload"
 		/>
 		<view v-if="dishes.length" class="more-tip">
@@ -46,8 +46,8 @@
 			<text v-else-if="!hasMore">没有更多了</text>
 		</view>
 
-		<!-- 红色圆形 FAB；开关关闭时隐藏上传入口 -->
-		<view v-if="showActions" class="fab" @tap="onUpload">
+		<!-- 上传 FAB = 新增入口 -->
+		<view v-if="canMutate" class="fab" @tap="onUpload">
 			<text class="fab-plus">+</text>
 		</view>
 		<tab-bar current="/pages/menu/menu" />
@@ -72,7 +72,7 @@ import {
 	MENU_CACHE_KEY,
 	MENU_FRESH_MS
 } from '@/utils/cache.js'
-import { fetchLoginActionsVisible } from '@/api/settings.js'
+import { fetchLoginActionsVisible, peekLoginActionsVisible } from '@/api/settings.js'
 
 export default {
 	components: { TabBar, DishCard, EmptyState },
@@ -106,11 +106,11 @@ export default {
 			busyMap: {},
 			/** 上次拉取时间 */
 			lastFetchAt: 0,
-			/** 上传 FAB：跟 login_actions_visible */
-			showActions: false
+			/** 是否允许上传等新增入口 */
+			canMutate: peekLoginActionsVisible()
 		}
 	},
-	async onShow() {
+	onShow() {
 		if (!isLoggedIn() && !isGuest()) {
 			uni.reLaunch({ url: '/pages/login/login' })
 			return
@@ -119,11 +119,11 @@ export default {
 		this.headerPaddingTop = safe.headerPaddingTop
 		this.headerPaddingRight = safe.headerPaddingRight
 		this.navBarHeight = safe.navBarHeight
-		try {
-			this.showActions = await fetchLoginActionsVisible()
-		} catch (e) {
-			this.showActions = false
-		}
+		fetchLoginActionsVisible()
+			.then((v) => {
+				this.canMutate = v
+			})
+			.catch(() => {})
 		// Tab reLaunch 后内存空：先用本地缓存上屏，避免冷刷
 		this.applyMenuCache()
 		if (isLoggedIn()) ensureAuthReady().catch(() => {})

@@ -42,12 +42,12 @@
 			</swiper>
 
 			<view class="cta-row" :style="{ paddingRight: headerPaddingRight + 'px' }">
-				<button v-if="showActions" class="cta" @tap="onCreate">
+				<!-- 仅隐藏「发起」新增入口 -->
+				<button v-if="canMutate" class="cta" @tap="onCreate">
 					<text class="cta-plus">+</text>
 					<text class="cta-txt">发起吃席计划</text>
 				</button>
-				<!-- 真实轮播指示点 -->
-				<view class="dots" :class="{ alone: !showActions }">
+				<view class="dots" :class="{ alone: !canMutate }">
 					<view
 						v-for="(slide, idx) in heroSlides"
 						:key="'d' + idx"
@@ -58,8 +58,8 @@
 			</view>
 		</view>
 
-		<!-- login_actions_visible=false：隐藏待吃席整块 -->
-		<view v-if="showActions" class="sec">
+		<!-- 待吃席列表始终展示；空态发起按钮跟开关 -->
+		<view class="sec">
 			<view class="sec-head">
 				<text class="sec-title">待吃席</text>
 				<text class="sec-count">{{ plans.length }} 个计划</text>
@@ -68,8 +68,8 @@
 			<empty-state
 				v-if="!plans.length && !loading"
 				icon="🍽"
-				title="还没有吃席计划，快发起一个吧！"
-				action-text="发起吃席计划"
+				:title="canMutate ? '还没有吃席计划，快发起一个吧！' : '还没有吃席计划'"
+				:action-text="canMutate ? '发起吃席计划' : ''"
 				@action="onCreate"
 			/>
 			<view v-if="plans.length" class="more-tip">
@@ -89,7 +89,7 @@ import EmptyState from '@/components/empty-state.vue'
 import { ensureAuthReady, isLoggedIn, isGuest, requireLogin } from '@/api/auth.js'
 import { fetchActivePlans } from '@/api/plan.js'
 import { fetchHeroImageUrls } from '@/api/dish.js'
-import { fetchLoginActionsVisible } from '@/api/settings.js'
+import { fetchLoginActionsVisible, peekLoginActionsVisible } from '@/api/settings.js'
 import { getCapsuleSafeArea } from '@/utils/safe-area.js'
 import { withLoading } from '@/utils/loading.js'
 import {
@@ -168,8 +168,8 @@ export default {
 			loading: false,
 			/** 上次列表拉取时间戳，短时跳过 */
 			lastFetchAt: 0,
-			/** 发起/待吃席/底栏：跟 login_actions_visible */
-			showActions: false
+			/** 是否允许新增/编辑/删除入口（同步缓存先上屏，防闪） */
+			canMutate: peekLoginActionsVisible()
 		}
 	},
 	async onShow() {
@@ -181,14 +181,13 @@ export default {
 		this.headerPaddingTop = safe.headerPaddingTop
 		this.headerPaddingRight = safe.headerPaddingRight
 		this.heroHeight = 300 + Math.max(0, safe.headerPaddingTop - 20)
-		try {
-			this.showActions = await fetchLoginActionsVisible()
-		} catch (e) {
-			this.showActions = false
-		}
+		// 后台校正开关，不 force，不挡首屏
+		fetchLoginActionsVisible()
+			.then((v) => {
+				this.canMutate = v
+			})
+			.catch(() => {})
 		this.loadHeroImages(false)
-		// 开关关闭：不拉待吃席列表
-		if (!this.showActions) return
 		const cached = readCache(HOME_CACHE_KEY, { maxAgeMs: HOME_CACHE_TTL })
 		if (!this.plans.length && cached && cached.length) this.plans = cached
 		if (isLoggedIn()) {
@@ -200,11 +199,9 @@ export default {
 	},
 	onPullDownRefresh() {
 		this.loadHeroImages(true)
-		if (this.showActions) this.reload(true)
-		else uni.stopPullDownRefresh()
+		this.reload(true)
 	},
 	onReachBottom() {
-		if (!this.showActions) return
 		this.loadMore()
 	},
 	methods: {
@@ -468,6 +465,7 @@ export default {
 	align-items: center;
 	gap: 6px;
 }
+/* 无发起按钮时指示点靠右 */
 /* 无发起按钮时指示点靠右 */
 .dots.alone {
 	margin-left: auto;
