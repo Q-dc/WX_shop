@@ -56,7 +56,8 @@
 				"navigationStyle": "custom",
 				"navigationBarTitleText": "我的收藏",
 				"enablePullDownRefresh": true,
-				"backgroundTextStyle": "dark"
+				"backgroundTextStyle": "dark",
+				"onReachBottomDistance": 80
 			}
 		},
 		{
@@ -65,7 +66,8 @@
 				"navigationStyle": "custom",
 				"navigationBarTitleText": "我上传的菜",
 				"enablePullDownRefresh": true,
-				"backgroundTextStyle": "dark"
+				"backgroundTextStyle": "dark",
+				"onReachBottomDistance": 80
 			}
 		},
 		{
@@ -73,7 +75,9 @@
 			"style": {
 				"navigationStyle": "custom",
 				"navigationBarTitleText": "用户主页",
-				"enablePullDownRefresh": false
+				"enablePullDownRefresh": true,
+				"backgroundTextStyle": "dark",
+				"onReachBottomDistance": 80
 			}
 		},
 		{

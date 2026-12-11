@@ -1,5 +1,5 @@
 <template>
-	<!-- 我收藏的菜 -->
+	<!-- 我收藏的菜：下拉刷新 + 触底分页 -->
 	<view class="page">
 		<nav-bar title="我的收藏" fallback="/pages/profile/profile" />
 		<view class="grid" v-if="dishes.length">
@@ -8,6 +8,10 @@
 			</view>
 		</view>
 		<empty-state v-else-if="!loading" icon="♥" title="还没有收藏" desc="在菜品页点一下收藏" />
+		<view v-if="dishes.length" class="more-tip">
+			<text v-if="loadingMore">加载中...</text>
+			<text v-else-if="!hasMore">没有更多了</text>
+		</view>
 	</view>
 </template>
 
@@ -25,31 +29,63 @@ export default {
 		return {
 			/** 收藏的菜 */
 			dishes: [],
-			/** 加载中 */
-			loading: false
+			/** 当前页 */
+			page: 0,
+			/** 是否还有更多 */
+			hasMore: true,
+			/** 首屏/刷新中 */
+			loading: false,
+			/** 触底加载中 */
+			loadingMore: false
 		}
 	},
 	onShow() {
 		if (!requireLogin({ replace: true })) return
-		this.load()
+		this.reload()
 	},
 	onPullDownRefresh() {
-		this.load(true)
+		this.reload()
+	},
+	onReachBottom() {
+		this.loadMore()
 	},
 	methods: {
-		/** 拉取收藏 */
-		async load(silent) {
-			this.loading = true
+		/** 刷新第一页 */
+		reload() {
+			return this.fetchPage(0, true)
+		},
+		/** 下一页 */
+		loadMore() {
+			if (this.loading || this.loadingMore || !this.hasMore) return
+			this.fetchPage(this.page + 1, false)
+		},
+		/**
+		 * 分页拉取
+		 * @param {number} page
+		 * @param {boolean} reset
+		 */
+		async fetchPage(page, reset) {
+			if (reset) {
+				if (this.loading) return
+				this.loading = true
+			} else {
+				if (this.loadingMore || this.loading) return
+				this.loadingMore = true
+			}
+			const silent = !reset || this.dishes.length > 0
+			const run = async () => {
+				const res = await fetchMyFavorites({ page })
+				this.dishes = reset ? res.list : this.dishes.concat(res.list)
+				this.page = page
+				this.hasMore = res.hasMore
+			}
 			try {
-				const run = async () => {
-					this.dishes = await fetchMyFavorites()
-				}
-				if (silent) await run()
-				else await withLoading(run)
+				await withLoading(run, '加载中', { silent })
 			} catch (e) {
 				uni.showToast({ title: e.message || '加载失败', icon: 'none' })
 			} finally {
 				this.loading = false
+				this.loadingMore = false
 				uni.stopPullDownRefresh()
 			}
 		},
@@ -65,16 +101,24 @@ export default {
 .page {
 	min-height: 100vh;
 	background: #f9f8f2;
+	padding-bottom: 24px;
+	box-sizing: border-box;
 }
 .grid {
 	display: flex;
 	flex-wrap: wrap;
-	padding: 8px 14px 24px;
+	padding: 8px 14px 8px;
 	box-sizing: border-box;
 }
 .cell {
 	width: 50%;
 	padding: 6px;
 	box-sizing: border-box;
+}
+.more-tip {
+	text-align: center;
+	color: #8b93a7;
+	font-size: 12px;
+	padding: 8px 0 20px;
 }
 </style>

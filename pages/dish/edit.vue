@@ -318,11 +318,22 @@ export default {
 					tutorial_reference: ref,
 					is_public: this.isPublic
 				}
-				const saved = this.dishId ? await updateDish(this.dishId, payload) : await createDish(payload)
+				const isNew = !this.dishId
+				const saved = isNew ? await createDish(payload) : await updateDish(this.dishId, payload)
 				if (!saved || !saved.id) {
 					throw new Error('保存成功但未返回菜品，请回菜单查看')
 				}
-				uni.redirectTo({ url: '/pages/dish/detail?id=' + saved.id })
+				uni.hideLoading()
+				uni.showToast({ title: isNew ? '创建成功' : '已保存', icon: 'success' })
+				// 创建/保存后回到来源页（菜单、选菜、我的上传等），不再进详情
+				setTimeout(() => {
+					uni.navigateBack({
+						fail: () => {
+							if (isNew) uni.reLaunch({ url: '/pages/menu/menu' })
+							else uni.redirectTo({ url: '/pages/dish/detail?id=' + saved.id })
+						}
+					})
+				}, 350)
 			} catch (e) {
 				console.error('[dish/edit] save', e)
 				uni.showToast({ title: (e && e.message) || '保存失败', icon: 'none', duration: 3000 })

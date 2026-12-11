@@ -150,7 +150,7 @@ import {
 import { fetchComments, createComment } from '@/api/comment.js'
 import { dishCover, DISH_DEFAULT, platformLabel, formatCommentTime } from '@/utils/format.js'
 import { withLoading } from '@/utils/loading.js'
-import { clearCache, MENU_CACHE_KEY } from '@/utils/cache.js'
+import { markDirty, MENU_CACHE_KEY } from '@/utils/cache.js'
 import { makeDishShareCard, dishShareTitle } from '@/utils/share-card.js'
 
 const AVATAR_COLORS = ['#1244CC', '#E8332A', '#F5A623', '#2E7D32', '#6A1B9A', '#00838F']
@@ -365,7 +365,7 @@ export default {
 					try {
 						await setDishPublic(this.dishId, next)
 						this.dish.is_public = next
-						clearCache(MENU_CACHE_KEY)
+						markDirty(MENU_CACHE_KEY)
 						uni.showToast({ title: next ? '已公开' : '已设为仅自己可见', icon: 'none' })
 					} catch (e) {
 						uni.showToast({ title: e.message || '设置失败', icon: 'none' })
@@ -384,7 +384,7 @@ export default {
 					if (!res.confirm) return
 					try {
 						await softDeleteDish(this.dishId)
-						clearCache(MENU_CACHE_KEY)
+						markDirty(MENU_CACHE_KEY)
 						uni.showToast({ title: '已删除', icon: 'success' })
 						setTimeout(() => {
 							uni.navigateBack({

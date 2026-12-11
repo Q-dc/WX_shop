@@ -1,5 +1,5 @@
 <template>
-	<!-- 他人主页：公开资料 + 公开菜品 -->
+	<!-- 他人主页：公开资料 + 公开菜品分页 -->
 	<view class="page">
 		<nav-bar :title="navTitle" />
 
@@ -14,7 +14,7 @@
 			<view v-else class="avatar placeholder">{{ letter }}</view>
 			<text class="nickname">{{ profile.nickname || '微信用户' }}</text>
 			<text v-if="profile.public_id" class="pid" @tap="onCopyId">ID {{ profile.public_id }} · 点击复制</text>
-			<text class="hint">共 {{ dishes.length }} 道公开菜</text>
+			<text class="hint">公开菜 · 下滑可加载更多</text>
 		</view>
 
 		<view class="sec-title">上传的菜</view>
@@ -30,6 +30,10 @@
 			desc="对方把菜设为仅自己可见，或尚未上传"
 		/>
 		<empty-state v-else-if="!loading && missing" title="用户不存在" />
+		<view v-if="dishes.length" class="more-tip">
+			<text v-if="loadingMore">加载中...</text>
+			<text v-else-if="!hasMore">没有更多了</text>
+		</view>
 	</view>
 </template>
 
@@ -51,8 +55,14 @@ export default {
 			profile: null,
 			/** 公开菜 */
 			dishes: [],
-			/** 加载中 */
+			/** 当前页 */
+			page: 0,
+			/** 是否还有更多 */
+			hasMore: true,
+			/** 首屏加载中 */
 			loading: false,
+			/** 触底加载中 */
+			loadingMore: false,
 			/** 找不到 */
 			missing: false,
 			/** 头像失败 */
@@ -77,32 +87,62 @@ export default {
 			uni.reLaunch({ url: '/pages/profile/profile' })
 			return
 		}
-		this.load()
+		this.reload()
+	},
+	onPullDownRefresh() {
+		this.reload()
+	},
+	onReachBottom() {
+		this.loadMore()
 	},
 	methods: {
-		/** 拉资料与公开菜 */
-		async load() {
+		/** 刷新资料 + 第一页菜 */
+		async reload() {
 			if (!this.userId) {
 				this.missing = true
 				return
 			}
+			if (this.loading) return
 			this.loading = true
+			const silent = this.dishes.length > 0 || !!this.profile
 			try {
 				await withLoading(async () => {
 					const profile = await fetchPublicProfile(this.userId)
 					if (!profile) {
 						this.missing = true
 						this.profile = null
+						this.dishes = []
+						this.hasMore = false
 						return
 					}
 					this.missing = false
 					this.profile = profile
-					this.dishes = await fetchUserPublicDishes(this.userId)
-				})
+					const res = await fetchUserPublicDishes(this.userId, { page: 0 })
+					this.dishes = res.list
+					this.page = 0
+					this.hasMore = res.hasMore
+				}, '加载中', { silent })
 			} catch (e) {
 				uni.showToast({ title: e.message || '加载失败', icon: 'none' })
 			} finally {
 				this.loading = false
+				uni.stopPullDownRefresh()
+			}
+		},
+		/** 触底加载更多公开菜 */
+		async loadMore() {
+			if (this.loading || this.loadingMore || !this.hasMore || !this.userId) return
+			this.loadingMore = true
+			try {
+				const next = this.page + 1
+				const res = await fetchUserPublicDishes(this.userId, { page: next })
+				this.dishes = this.dishes.concat(res.list)
+				this.page = next
+				this.hasMore = res.hasMore
+			} catch (e) {
+				uni.showToast({ title: e.message || '加载失败', icon: 'none' })
+			} finally {
+				this.loadingMore = false
 			}
 		},
 		/** 复制公开编号 */
@@ -175,12 +215,18 @@ export default {
 .grid {
 	display: flex;
 	flex-wrap: wrap;
-	padding: 0 10px 24px;
+	padding: 0 10px 8px;
 	box-sizing: border-box;
 }
 .cell {
 	width: 50%;
 	padding: 6px;
 	box-sizing: border-box;
+}
+.more-tip {
+	text-align: center;
+	color: #8b93a7;
+	font-size: 12px;
+	padding: 8px 0 20px;
 }
 </style>

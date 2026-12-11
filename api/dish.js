@@ -11,6 +11,7 @@ import {
 	oneRequired
 } from '@/utils/supabase.js'
 import { getAuthUserId, getLocalProfile, getLocalSession, requireAuthUserId } from '@/api/auth.js'
+import { markDirty, prependMenuDish, MENU_CACHE_KEY } from '@/utils/cache.js'
 
 /** 每页条数 */
 export const PAGE_SIZE = 20
@@ -115,41 +116,31 @@ export async function fetchDish(dishId) {
 	return data
 }
 
-/** 我上传的菜（含私密，不含已删） */
-export async function fetchMyDishes() {
+/**
+ * 我上传的菜（分页；含私密，不含已删）
+ * @param {{ page?: number, pageSize?: number }} [opts]
+ */
+export async function fetchMyDishes(opts = {}) {
 	const userId = await requireAuthUserId()
-	const all = []
-	let page = 0
-	let hasMore = true
-	while (hasMore && page < 10) {
-		const res = await fetchDishes({ creatorId: userId, page, pageSize: 50 })
-		all.push.apply(all, res.list)
-		hasMore = res.hasMore
-		page += 1
-	}
-	return all
+	return fetchDishes({
+		creatorId: userId,
+		page: opts.page || 0,
+		pageSize: opts.pageSize || PAGE_SIZE
+	})
 }
 
 /**
- * 某人的公开菜（他人主页）
+ * 某人的公开菜（分页，他人主页）
  * @param {string} creatorId
+ * @param {{ page?: number, pageSize?: number }} [opts]
  */
-export async function fetchUserPublicDishes(creatorId) {
-	const all = []
-	let page = 0
-	let hasMore = true
-	while (hasMore && page < 10) {
-		const res = await fetchDishes({
-			creatorId,
-			onlyPublic: true,
-			page,
-			pageSize: 50
-		})
-		all.push.apply(all, res.list)
-		hasMore = res.hasMore
-		page += 1
-	}
-	return all
+export async function fetchUserPublicDishes(creatorId, opts = {}) {
+	return fetchDishes({
+		creatorId,
+		onlyPublic: true,
+		page: opts.page || 0,
+		pageSize: opts.pageSize || PAGE_SIZE
+	})
 }
 
 /**
@@ -232,7 +223,7 @@ export async function createDish(payload) {
 	const name = String(payload.name || '').trim()
 	if (!name) throw new Error('请填写菜名')
 	const snap = creatorSnapshot()
-	return oneRequired(
+	const row = await oneRequired(
 		withReturning(
 			supabase.from('dishes').insert({
 				name,
@@ -250,6 +241,9 @@ export async function createDish(payload) {
 		).select('*'),
 		'发布失败，请重新登录后再试'
 	)
+	// 写入菜单缓存首位，回列表不冷刷且立刻能看到
+	prependMenuDish(row)
+	return row
 }
 
 /**
@@ -281,6 +275,7 @@ export async function updateDish(dishId, payload) {
 	)
 	raise(error, '保存菜品失败')
 	if (!data) throw new Error('只能修改自己上传的菜')
+	markDirty(MENU_CACHE_KEY)
 	return data
 }
 
@@ -305,30 +300,29 @@ export async function setDishPublic(dishId, isPublic) {
 	)
 	raise(error, '设置可见性失败')
 	if (!data) throw new Error('只能设置自己的菜')
+	markDirty(MENU_CACHE_KEY)
 	return data
 }
 
 /**
  * 软删除自己的菜（席上关联仍保留快照）
+ * 不走 RETURNING：软删后 deleted_at 非空，旧 SELECT 策略会挡回读
  * @param {string} dishId
  */
 export async function softDeleteDish(dishId) {
 	const userId = await requireAuthUserId()
-	const { data, error } = await oneOrNull(
-		withReturning(
-			supabase.from('dishes').update({
-				deleted_at: new Date().toISOString(),
-				updated_at: new Date().toISOString()
-			})
-		)
-			.eq('id', dishId)
-			.eq('creator_id', userId)
-			.is('deleted_at', null)
-			.select('id')
-	)
+	const { error } = await supabase
+		.from('dishes')
+		.update({
+			deleted_at: new Date().toISOString(),
+			updated_at: new Date().toISOString()
+		})
+		.eq('id', dishId)
+		.eq('creator_id', userId)
+		.is('deleted_at', null)
 	raise(error, '删除失败')
-	if (!data) throw new Error('只能删除自己上传的菜')
-	return data
+	markDirty(MENU_CACHE_KEY)
+	return { id: dishId }
 }
 
 /**
@@ -373,9 +367,15 @@ export async function unfavoriteDish(dishId) {
 	raise(error, '取消收藏失败')
 }
 
-/** 我的收藏 */
-export async function fetchMyFavorites() {
+/**
+ * 我的收藏（分页）
+ * @param {{ page?: number, pageSize?: number }} [opts]
+ */
+export async function fetchMyFavorites(opts = {}) {
 	const userId = await requireAuthUserId()
+	const page = opts.page || 0
+	const pageSize = opts.pageSize || PAGE_SIZE
+	const from = page * pageSize
 	const { data, error } = await supabase
 		.from('favorites')
 		.select(
@@ -383,6 +383,8 @@ export async function fetchMyFavorites() {
 		)
 		.eq('user_id', userId)
 		.order('created_at', { ascending: false })
+		.range(from, from + pageSize - 1)
 	raise(error, '加载收藏失败')
-	return (data || []).map((row) => row.dishes).filter((d) => d && !d.deleted_at)
+	const list = (data || []).map((row) => row.dishes).filter((d) => d && !d.deleted_at)
+	return { list, hasMore: (data || []).length === pageSize }
 }

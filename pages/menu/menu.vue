@@ -1,5 +1,5 @@
 <template>
-	<!-- 菜单：大家上传的菜 -->
+	<!-- 菜单：大家上传的菜（账单式：缓存上屏 + 触底分页） -->
 	<view class="page">
 		<view
 			class="header"
@@ -42,7 +42,7 @@
 			@action="onUpload"
 		/>
 		<view v-if="dishes.length" class="more-tip">
-			<text v-if="loading">加载中...</text>
+			<text v-if="loadingMore">加载中...</text>
 			<text v-else-if="!hasMore">没有更多了</text>
 		</view>
 
@@ -62,7 +62,16 @@ import { ensureAuthReady, isLoggedIn, isGuest, requireLogin } from '@/api/auth.j
 import { fetchDishes, likeDish, unlikeDish, favoriteDish, unfavoriteDish } from '@/api/dish.js'
 import { getCapsuleSafeArea } from '@/utils/safe-area.js'
 import { withLoading } from '@/utils/loading.js'
-import { readCache, writeCache, MENU_CACHE_KEY, MENU_CACHE_TTL } from '@/utils/cache.js'
+import {
+	readCache,
+	writeCache,
+	readCacheTime,
+	isDirty,
+	clearDirty,
+	markDirty,
+	MENU_CACHE_KEY,
+	MENU_FRESH_MS
+} from '@/utils/cache.js'
 
 export default {
 	components: { TabBar, DishCard, EmptyState },
@@ -82,8 +91,10 @@ export default {
 			page: 0,
 			/** 是否还有更多 */
 			hasMore: true,
-			/** 请求中 */
+			/** 首屏/刷新请求中 */
 			loading: false,
+			/** 触底加载更多中（与 loading 分开，手感更快） */
+			loadingMore: false,
 			/** 搜索防抖 */
 			timer: null,
 			/** 本地点赞态 dishId → bool */
@@ -105,60 +116,91 @@ export default {
 		this.headerPaddingTop = safe.headerPaddingTop
 		this.headerPaddingRight = safe.headerPaddingRight
 		this.navBarHeight = safe.navBarHeight
-		const cached =
-			!this.keyword ? readCache(MENU_CACHE_KEY, { maxAgeMs: MENU_CACHE_TTL }) : null
-		if (!this.keyword && !this.dishes.length && cached && cached.length) this.dishes = cached
+		// Tab reLaunch 后内存空：先用本地缓存上屏，避免冷刷
+		this.applyMenuCache()
 		if (isLoggedIn()) ensureAuthReady().catch(() => {})
-		const fresh = this.lastFetchAt && Date.now() - this.lastFetchAt < 45000
-		if (fresh && this.dishes.length && !this.keyword && cached) return
-		this.reload(!!this.dishes.length)
+		if (this.keyword) {
+			this.reload()
+			return
+		}
+		const dirty = isDirty(MENU_CACHE_KEY)
+		const fetchedAt = this.lastFetchAt || readCacheTime(MENU_CACHE_KEY)
+		const fresh = fetchedAt && Date.now() - fetchedAt < MENU_FRESH_MS
+		// 有列表且新鲜且无脏：直接展示，不请求
+		if (!dirty && fresh && this.dishes.length) {
+			this.lastFetchAt = fetchedAt
+			return
+		}
+		// 有旧列表：静默刷新；无列表：才出遮罩
+		this.reload()
 	},
 	onPullDownRefresh() {
-		this.reload(true)
+		markDirty(MENU_CACHE_KEY)
+		this.reload()
 	},
 	onReachBottom() {
 		this.loadMore()
 	},
 	methods: {
+		/** 无关键字时读菜单缓存上屏（允许过期数据） */
+		applyMenuCache() {
+			if (this.keyword || this.dishes.length) return false
+			const cached = readCache(MENU_CACHE_KEY, { allowStale: true })
+			if (!cached || !cached.length) return false
+			this.dishes = cached
+			this.hasMore = true
+			this.page = 0
+			this.lastFetchAt = readCacheTime(MENU_CACHE_KEY) || this.lastFetchAt
+			return true
+		},
 		/** 输入搜索 */
 		onSearch(e) {
 			this.keyword = String((e.detail && e.detail.value) || '')
 			if (this.timer) clearTimeout(this.timer)
-			this.timer = setTimeout(() => this.reload(true), 300)
+			this.timer = setTimeout(() => this.reload(), 300)
 		},
 		/** 刷新第一页 */
-		reload(silent) {
-			return this.fetchPage(0, true, silent)
+		reload() {
+			return this.fetchPage(0, true)
 		},
-		/** 下一页 */
+		/** 触底下一页 */
 		loadMore() {
-			if (this.loading || !this.hasMore) return
-			this.fetchPage(this.page + 1, false, true)
+			if (this.loading || this.loadingMore || !this.hasMore) return
+			this.fetchPage(this.page + 1, false)
 		},
 		/**
 		 * 拉取菜品
 		 * @param {number} page
 		 * @param {boolean} reset
-		 * @param {boolean} silent
 		 */
-		async fetchPage(page, reset, silent) {
-			if (this.loading) return
-			this.loading = true
+		async fetchPage(page, reset) {
+			if (reset) {
+				if (this.loading) return
+				this.loading = true
+			} else {
+				if (this.loadingMore || this.loading) return
+				this.loadingMore = true
+			}
+			// 已有内容 / 触底：静默；空列表首屏才遮罩
+			const silent = !reset || this.dishes.length > 0
 			const run = async () => {
 				const res = await fetchDishes({ page, keyword: this.keyword })
 				this.dishes = reset ? res.list : this.dishes.concat(res.list)
 				this.page = page
 				this.hasMore = res.hasMore
 				this.lastFetchAt = Date.now()
-				if (reset && !this.keyword) writeCache(MENU_CACHE_KEY, this.dishes)
+				if (reset && !this.keyword) {
+					writeCache(MENU_CACHE_KEY, this.dishes)
+					clearDirty(MENU_CACHE_KEY)
+				}
 			}
 			try {
-				if (silent) await run()
-				else await withLoading(run)
+				await withLoading(run, '加载中', { silent })
 			} catch (e) {
 				uni.showToast({ title: e.message || '加载失败', icon: 'none' })
 			} finally {
 				this.loading = false
+				this.loadingMore = false
 				uni.stopPullDownRefresh()
 			}
 		},

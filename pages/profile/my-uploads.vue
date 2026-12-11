@@ -1,5 +1,5 @@
 <template>
-	<!-- 我上传的菜：可见性标记 + 编辑 -->
+	<!-- 我上传的菜：下拉刷新 + 触底分页 -->
 	<view class="page">
 		<nav-bar title="我上传的菜" action-text="上传" fallback="/pages/profile/profile" @action="onCreate" />
 		<view class="grid" v-if="dishes.length">
@@ -25,6 +25,10 @@
 			action-text="上传一道"
 			@action="onCreate"
 		/>
+		<view v-if="dishes.length" class="more-tip">
+			<text v-if="loadingMore">加载中...</text>
+			<text v-else-if="!hasMore">没有更多了</text>
+		</view>
 	</view>
 </template>
 
@@ -35,7 +39,7 @@ import EmptyState from '@/components/empty-state.vue'
 import { requireLogin } from '@/api/auth.js'
 import { fetchMyDishes, softDeleteDish } from '@/api/dish.js'
 import { withLoading } from '@/utils/loading.js'
-import { clearCache, MENU_CACHE_KEY } from '@/utils/cache.js'
+import { markDirty, MENU_CACHE_KEY } from '@/utils/cache.js'
 
 export default {
 	components: { NavBar, DishCard, EmptyState },
@@ -43,31 +47,63 @@ export default {
 		return {
 			/** 我上传的菜 */
 			dishes: [],
-			/** 加载中 */
-			loading: false
+			/** 当前页 */
+			page: 0,
+			/** 是否还有更多 */
+			hasMore: true,
+			/** 首屏/刷新中 */
+			loading: false,
+			/** 触底加载中 */
+			loadingMore: false
 		}
 	},
 	onShow() {
 		if (!requireLogin({ replace: true })) return
-		this.load()
+		this.reload()
 	},
 	onPullDownRefresh() {
-		this.load(true)
+		this.reload()
+	},
+	onReachBottom() {
+		this.loadMore()
 	},
 	methods: {
-		/** 拉取我的菜 */
-		async load(silent) {
-			this.loading = true
+		/** 刷新第一页 */
+		reload() {
+			return this.fetchPage(0, true)
+		},
+		/** 下一页 */
+		loadMore() {
+			if (this.loading || this.loadingMore || !this.hasMore) return
+			this.fetchPage(this.page + 1, false)
+		},
+		/**
+		 * 分页拉取
+		 * @param {number} page
+		 * @param {boolean} reset
+		 */
+		async fetchPage(page, reset) {
+			if (reset) {
+				if (this.loading) return
+				this.loading = true
+			} else {
+				if (this.loadingMore || this.loading) return
+				this.loadingMore = true
+			}
+			const silent = !reset || this.dishes.length > 0
+			const run = async () => {
+				const res = await fetchMyDishes({ page })
+				this.dishes = reset ? res.list : this.dishes.concat(res.list)
+				this.page = page
+				this.hasMore = res.hasMore
+			}
 			try {
-				const run = async () => {
-					this.dishes = await fetchMyDishes()
-				}
-				if (silent) await run()
-				else await withLoading(run)
+				await withLoading(run, '加载中', { silent })
 			} catch (e) {
 				uni.showToast({ title: e.message || '加载失败', icon: 'none' })
 			} finally {
 				this.loading = false
+				this.loadingMore = false
 				uni.stopPullDownRefresh()
 			}
 		},
@@ -94,7 +130,7 @@ export default {
 					try {
 						await softDeleteDish(item.id)
 						this.dishes = this.dishes.filter((d) => d.id !== item.id)
-						clearCache(MENU_CACHE_KEY)
+						markDirty(MENU_CACHE_KEY)
 						uni.showToast({ title: '已删除', icon: 'success' })
 					} catch (e) {
 						uni.showToast({ title: e.message || '删除失败', icon: 'none' })
@@ -110,11 +146,13 @@ export default {
 .page {
 	min-height: 100vh;
 	background: #f9f8f2;
+	padding-bottom: 24px;
+	box-sizing: border-box;
 }
 .grid {
 	display: flex;
 	flex-wrap: wrap;
-	padding: 8px 14px 24px;
+	padding: 8px 14px 8px;
 	box-sizing: border-box;
 }
 .cell {
@@ -141,5 +179,11 @@ export default {
 	font-size: 12px;
 	color: #e8332a;
 	font-weight: 600;
+}
+.more-tip {
+	text-align: center;
+	color: #8b93a7;
+	font-size: 12px;
+	padding: 8px 0 20px;
 }
 </style>

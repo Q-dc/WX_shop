@@ -52,6 +52,10 @@
 				action-text="上传菜品"
 				@action="goUpload"
 			/>
+			<view v-if="dishes.length" class="more-tip">
+				<text v-if="loadingMore">加载中...</text>
+				<text v-else-if="!hasMore">没有更多了</text>
+			</view>
 		</view>
 
 		<view class="bar">
@@ -99,8 +103,10 @@ export default {
 			picked: {},
 			/** 已经在席上、不可再选的菜 */
 			lockedIds: [],
-			/** 列表加载中 */
+			/** 首屏/刷新中 */
 			loading: false,
+			/** 触底加载中 */
+			loadingMore: false,
 			/** 提交中 */
 			submitting: false,
 			/** 搜索防抖 */
@@ -137,7 +143,7 @@ export default {
 		this.prepare()
 	},
 	onReachBottom() {
-		if (this.loading || !this.hasMore) return
+		if (this.loading || this.loadingMore || !this.hasMore) return
 		this.load(false)
 	},
 	methods: {
@@ -175,13 +181,19 @@ export default {
 			this.timer = setTimeout(() => this.load(true), 300)
 		},
 		/**
-		 * 加载可选菜
+		 * 加载可选菜（分页；有数据时静默）
 		 * @param {boolean} reset
 		 */
 		async load(reset) {
-			if (this.loading) return
-			this.loading = true
+			if (reset) {
+				if (this.loading) return
+				this.loading = true
+			} else {
+				if (this.loadingMore || this.loading) return
+				this.loadingMore = true
+			}
 			const page = reset ? 0 : this.page + 1
+			const silent = !reset || this.dishes.length > 0
 			const run = async () => {
 				const res = await fetchDishes({ page, keyword: this.keyword, pageSize: 30 })
 				this.dishes = reset ? res.list : this.dishes.concat(res.list)
@@ -189,12 +201,12 @@ export default {
 				this.hasMore = res.hasMore
 			}
 			try {
-				if (reset && !this.dishes.length) await withLoading(run)
-				else await run()
+				await withLoading(run, '加载中', { silent })
 			} catch (e) {
 				uni.showToast({ title: e.message || '加载失败', icon: 'none' })
 			} finally {
 				this.loading = false
+				this.loadingMore = false
 			}
 		},
 		/** 勾选或取消 */
@@ -354,6 +366,13 @@ export default {
 }
 .list {
 	background: #fff;
+	padding-bottom: 8px;
+}
+.more-tip {
+	text-align: center;
+	color: #8b93a7;
+	font-size: 12px;
+	padding: 12px 0 8px;
 }
 .row {
 	display: flex;

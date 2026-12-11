@@ -4,7 +4,7 @@
  */
 import { supabase, withReturning, oneRequired } from '@/utils/supabase.js'
 import { getLocalProfile, requireAuthUserId } from '@/api/auth.js'
-import { clearCache, MENU_CACHE_KEY, HOME_CACHE_KEY } from '@/utils/cache.js'
+import { markDirty, MENU_CACHE_KEY, HOME_CACHE_KEY } from '@/utils/cache.js'
 
 /**
  * 把接口错误抛成 Error
@@ -94,8 +94,9 @@ export async function createComment(payload) {
 		).select('*'),
 		'评论失败，请重新登录后再试'
 	)
-	if (payload.targetType === 'dish') clearCache(MENU_CACHE_KEY)
-	if (payload.targetType === 'plan') clearCache(HOME_CACHE_KEY)
+	// 脏标静默刷新，不清空列表缓存（避免 Tab 回菜单冷刷）
+	if (payload.targetType === 'dish') markDirty(MENU_CACHE_KEY)
+	if (payload.targetType === 'plan') markDirty(HOME_CACHE_KEY)
 	return {
 		...row,
 		avatar_snapshot: normalizeAvatarUrl(row.avatar_snapshot || profile.avatar_url || '')
