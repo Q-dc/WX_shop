@@ -126,8 +126,9 @@
 			<nav-bar title="菜品详情" />
 			<empty-state v-if="missing" title="这道菜不存在或不可见" />
 		</view>
-		<!-- 分享封面画布：须在可视区域内（透明度 0），-9999 离屏会导致导出失败回退原图被微信顶部裁切 -->
+		<!-- 仅生成分享图时挂载；画在屏外左侧，避免原生 canvas 盖住详情闪一下 -->
 		<canvas
+			v-if="shareCanvasOn"
 			canvas-id="dishShareCard"
 			class="share-canvas"
 			:style="{ width: '500px', height: '400px' }"
@@ -180,6 +181,8 @@ export default {
 			shareCardPath: '',
 			/** 正在生成封面 */
 			shareCardBusy: false,
+			/** 是否挂载分享画布（用完即卸，防闪屏） */
+			shareCanvasOn: false,
 			/** 是否允许新增/编辑/删除入口 */
 			canMutate: peekLoginActionsVisible()
 		}
@@ -261,6 +264,10 @@ export default {
 					subtitle: who + ' 上传'
 				})
 			try {
+				// 先挂载屏外画布，导出后再卸掉，避免原生层盖住详情
+				this.shareCanvasOn = true
+				await this.$nextTick()
+				await new Promise((r) => setTimeout(r, 50))
 				let path = ''
 				try {
 					path = await run()
@@ -271,6 +278,7 @@ export default {
 			} catch (e) {
 				this.shareCardPath = ''
 			} finally {
+				this.shareCanvasOn = false
 				this.shareCardBusy = false
 			}
 		},
@@ -837,15 +845,13 @@ export default {
 .send[disabled] {
 	opacity: 0.4;
 }
-/* 画布放屏内但不可见，保证 canvasToTempFilePath 能导出 */
+/* 原生 canvas 不吃 opacity；挂载时丢到屏外左侧，导出后 v-if 卸掉 */
 .share-canvas {
 	position: fixed;
-	left: 0;
+	left: -750px;
 	top: 0;
 	width: 500px;
 	height: 400px;
-	opacity: 0;
 	pointer-events: none;
-	z-index: -1;
 }
 </style>
