@@ -1,89 +1,93 @@
 <template>
-	<!-- 菜品详情：评论 / 套模板 / 可见性 / 删除 -->
-	<view class="page" v-if="dish">
-		<nav-bar title="菜品详情" />
+	<!-- Vue2 必须单根；canvas 一并包进根节点 -->
+	<view class="root">
+		<!-- 菜品详情：评论 / 套模板 / 可见性 / 删除 -->
+		<view class="page" v-if="dish">
+			<nav-bar title="菜品详情" />
 
-		<view class="hero-wrap">
-			<image
-				v-if="hasImage"
-				class="hero"
-				:src="cover"
-				mode="aspectFill"
-				@error="onCoverError"
-			/>
-			<view v-else class="hero-empty">
-				<text class="hero-emoji">🍽</text>
-			</view>
-		</view>
-
-		<view class="sheet">
-			<view class="title-row">
-				<text class="name">{{ dish.name }}</text>
-				<view v-if="isOwner" class="edit-btn" @tap="goEdit">
-					<text class="edit-txt">修改菜品</text>
+			<view class="hero-wrap">
+				<image
+					v-if="hasImage"
+					class="hero"
+					:src="cover"
+					mode="aspectFill"
+					@error="onCoverError"
+				/>
+				<view v-else class="hero-empty">
+					<text class="hero-emoji">🍽</text>
 				</view>
 			</view>
 
-			<!-- 点击头像/昵称进主页 -->
-			<view class="who-row" @tap="goUser">
-				<view class="who-avatar" :style="{ background: avatarColor(dish.creator_id) }">
-					<image
-						v-if="dish.creator_avatar_snapshot"
-						class="who-img"
-						:src="dish.creator_avatar_snapshot"
-						mode="aspectFill"
-					/>
-					<text v-else class="who-letter">{{ letter(dish.creator_nickname_snapshot) }}</text>
+			<view class="sheet">
+				<view class="title-row">
+					<text class="name">{{ dish.name }}</text>
+					<view v-if="isOwner" class="edit-btn" @tap="goEdit">
+						<text class="edit-txt">修改菜品</text>
+					</view>
 				</view>
-				<view class="who-meta">
-					<text class="who">由 {{ dish.creator_nickname_snapshot || '微信用户' }} 上传</text>
-					<text class="who-tip">点击查看主页与菜品</text>
+
+				<!-- 点击头像/昵称进主页 -->
+				<view class="who-row" @tap="goUser">
+					<view class="who-avatar" :style="{ background: avatarColor(dish.creator_id) }">
+						<image
+							v-if="dish.creator_avatar_snapshot"
+							class="who-img"
+							:src="dish.creator_avatar_snapshot"
+							mode="aspectFill"
+						/>
+						<text v-else class="who-letter">{{ letter(dish.creator_nickname_snapshot) }}</text>
+					</view>
+					<view class="who-meta">
+						<text class="who">由 {{ dish.creator_nickname_snapshot || '微信用户' }} 上传</text>
+						<text class="who-tip">点击查看主页与菜品</text>
+					</view>
+					<text class="arrow">›</text>
 				</view>
-				<text class="arrow">›</text>
-			</view>
 
-			<text v-if="dish.description" class="desc">{{ dish.description }}</text>
+				<text v-if="dish.description" class="desc">{{ dish.description }}</text>
 
-			<view v-if="dish.tutorial_reference" class="tutorial" @tap="onCopy">
-				<text class="star">★</text>
-				<view class="tutorial-body">
-					<text class="k">{{ tutorialText || '教程参考' }}</text>
-					<text class="ref">{{ dish.tutorial_reference }}</text>
+				<view v-if="dish.tutorial_reference" class="tutorial" @tap="onCopy">
+					<text class="star">★</text>
+					<view class="tutorial-body">
+						<text class="k">{{ tutorialText || '教程参考' }}</text>
+						<text class="ref">{{ dish.tutorial_reference }}</text>
+					</view>
+					<text class="copy">复制</text>
 				</view>
-				<text class="copy">复制</text>
+
+				<!-- 分享给微信好友；非本人可套模板；本人可改可见性/删除 -->
+				<view class="tool-row">
+					<button class="tool-btn share" open-type="share">分享给好友</button>
+					<button v-if="!isOwner" class="tool-btn primary" @tap="onUseTemplate">使用这道菜</button>
+					<button v-if="isOwner" class="tool-btn" @tap="onTogglePublic">
+						{{ dish.is_public !== false ? '设为仅自己可见' : '设为所有人可见' }}
+					</button>
+					<button v-if="isOwner" class="tool-btn danger-outline" @tap="onDelete">删除菜品</button>
+				</view>
+				<text v-if="isOwner && dish.is_public === false" class="private-tip">
+					当前仅自己可见，分享后好友可能打不开；可先「设为所有人可见」
+				</text>
 			</view>
 
-			<!-- 非本人：套用模板；本人：可见性 -->
-			<view class="tool-row">
-				<button v-if="!isOwner" class="tool-btn primary" @tap="onUseTemplate">使用这道菜</button>
-				<button v-if="isOwner" class="tool-btn" @tap="onTogglePublic">
-					{{ dish.is_public !== false ? '设为仅自己可见' : '设为所有人可见' }}
-				</button>
-				<button v-if="isOwner" class="tool-btn danger-outline" @tap="onDelete">删除菜品</button>
+			<view class="actions">
+				<view class="act" @tap="onLike">
+					<text class="ico" :class="{ on: liked }">{{ liked ? '♥' : '♡' }}</text>
+					<text class="num">{{ dish.like_count || 0 }}</text>
+				</view>
+				<view class="act" @tap="onFav">
+					<text class="ico bookmark" :class="{ onFav: favored }">{{ favored ? '★' : '☆' }}</text>
+					<text class="num">{{ dish.favorite_count || 0 }}</text>
+				</view>
+				<view class="act">
+					<text class="ico soft">💬</text>
+					<text class="num">{{ cmtCount }}</text>
+				</view>
 			</view>
-			<text v-if="isOwner && dish.is_public === false" class="private-tip">当前仅自己可见，他人主页与菜单不会出现</text>
-		</view>
 
-		<view class="actions">
-			<view class="act" @tap="onLike">
-				<text class="ico" :class="{ on: liked }">{{ liked ? '♥' : '♡' }}</text>
-				<text class="num">{{ dish.like_count || 0 }}</text>
-			</view>
-			<view class="act" @tap="onFav">
-				<text class="ico bookmark" :class="{ onFav: favored }">{{ favored ? '★' : '☆' }}</text>
-				<text class="num">{{ dish.favorite_count || 0 }}</text>
-			</view>
-			<view class="act">
-				<text class="ico soft">💬</text>
-				<text class="num">{{ dish.comment_count || 0 }}</text>
-			</view>
-		</view>
-
-		<view class="sec">
-			<text class="sec-title">全部评论</text>
-			<view v-if="comments.length" class="comment-card">
-				<view v-for="item in comments" :key="item.id" class="comment">
-					<!-- 优先展示评论头像快照 -->
+			<!-- 评论：只用 computed 数字 + cmtList，避免模板 || 算出 undefined -->
+			<view class="sec">
+				<text class="sec-title">全部评论 {{ cmtCount }}</text>
+				<view v-for="item in cmtList" :key="item.id" class="comment-row cardish">
 					<view class="c-avatar" :style="{ background: avatarColor(item.user_id) }" @tap="goCommentUser(item)">
 						<image
 							v-if="item.avatar_snapshot"
@@ -101,25 +105,31 @@
 						<text class="c-text">{{ item.content }}</text>
 					</view>
 				</view>
-			</view>
-			<text v-else class="quiet">还没有评论，来说点什么</text>
+				<text v-if="cmtCount === 0" class="quiet">还没有评论，来说点什么</text>
 
-			<view class="inline-composer">
-				<input
-					class="box"
-					:value="draft"
-					placeholder="说点什么…"
-					placeholder-class="ph"
-					maxlength="200"
-					@input="onDraft"
-				/>
-				<button class="send" :disabled="sending || !draft.trim()" @tap="onSend">发送</button>
+				<view class="inline-composer">
+					<input
+						class="box"
+						:value="draft"
+						placeholder="说点什么…"
+						placeholder-class="ph"
+						maxlength="200"
+						@input="onDraft"
+					/>
+					<button class="send" :disabled="sending || !draft.trim()" @tap="onSend">发送</button>
+				</view>
 			</view>
 		</view>
-	</view>
-	<view v-else class="page">
-		<nav-bar title="菜品详情" />
-		<empty-state v-if="missing" title="这道菜不存在或不可见" />
+		<view v-else class="page">
+			<nav-bar title="菜品详情" />
+			<empty-state v-if="missing" title="这道菜不存在或不可见" />
+		</view>
+		<!-- 离屏画布：生成转发封面（5:4） -->
+		<canvas
+			canvas-id="dishShareCard"
+			class="share-canvas"
+			:style="{ width: '500px', height: '400px' }"
+		/>
 	</view>
 </template>
 
@@ -141,6 +151,7 @@ import { fetchComments, createComment } from '@/api/comment.js'
 import { dishCover, DISH_DEFAULT, platformLabel, formatCommentTime } from '@/utils/format.js'
 import { withLoading } from '@/utils/loading.js'
 import { clearCache, MENU_CACHE_KEY } from '@/utils/cache.js'
+import { makeDishShareCard, dishShareTitle } from '@/utils/share-card.js'
 
 const AVATAR_COLORS = ['#1244CC', '#E8332A', '#F5A623', '#2E7D32', '#6A1B9A', '#00838F']
 
@@ -150,7 +161,10 @@ export default {
 		return {
 			dishId: '',
 			dish: null,
-			comments: [],
+			/** 评论列表（勿用 comments，小程序侧易异常） */
+			cmtList: [],
+			/** 加载序号，防止 onShow 并发把列表冲掉 */
+			loadSeq: 0,
 			liked: false,
 			favored: false,
 			likeBusy: false,
@@ -158,7 +172,11 @@ export default {
 			draft: '',
 			sending: false,
 			coverBroken: false,
-			missing: false
+			missing: false,
+			/** 预生成的转发封面本地路径 */
+			shareCardPath: '',
+			/** 正在生成封面 */
+			shareCardBusy: false
 		}
 	},
 	computed: {
@@ -178,26 +196,67 @@ export default {
 		isOwner() {
 			const id = getAuthUserId()
 			return !!(id && this.dish && this.dish.creator_id === id)
+		},
+		/** 评论数：只在 JS 里算，模板里绝不写 || 链 */
+		cmtCount() {
+			const nList = Array.isArray(this.cmtList) ? this.cmtList.length : 0
+			const nDish = this.dish ? Number(this.dish.comment_count) : 0
+			const n = nList > 0 ? nList : nDish > 0 ? nDish : 0
+			return Number.isFinite(n) ? n : 0
 		}
 	},
 	onLoad(query) {
 		this.dishId = (query && query.id) || ''
+		this.cmtList = []
 	},
 	onShow() {
 		if (isLoggedIn()) ensureAuthReady().catch(() => {})
 		this.load()
 	},
 	methods: {
+		/** 分享给微信好友（按钮 open-type=share + 右上角菜单） */
 		getShareMessage() {
-			return {
-				title: (this.dish && this.dish.name) || '吃席啦',
+			const name = (this.dish && this.dish.name) || '一道好菜'
+			const who = (this.dish && this.dish.creator_nickname_snapshot) || ''
+			const msg = {
+				// 菜名放最前，聊天列表一眼能扫到
+				title: dishShareTitle({ name, creator: who }),
 				path: '/pages/dish/detail?id=' + this.dishId
 			}
+			if (this.shareCardPath) msg.imageUrl = this.shareCardPath
+			else if (this.cover) msg.imageUrl = this.cover
+			return msg
 		},
+		/** 分享到朋友圈 */
 		getShareTimeline() {
-			return {
-				title: (this.dish && this.dish.name) || '吃席啦',
+			const name = (this.dish && this.dish.name) || '一道好菜'
+			const who = (this.dish && this.dish.creator_nickname_snapshot) || ''
+			const msg = {
+				title: dishShareTitle({ name, creator: who }),
 				query: 'id=' + this.dishId
+			}
+			if (this.shareCardPath) msg.imageUrl = this.shareCardPath
+			else if (this.cover) msg.imageUrl = this.cover
+			return msg
+		},
+		/** 预生成带文案的分享封面 */
+		async prepareShareCard() {
+			if (!this.dish || this.shareCardBusy) return
+			this.shareCardBusy = true
+			try {
+				const who = this.dish.creator_nickname_snapshot || '微信用户'
+				const path = await makeDishShareCard({
+					canvasId: 'dishShareCard',
+					component: this,
+					imageSrc: this.cover || DISH_DEFAULT,
+					title: this.dish.name || '一道好菜',
+					subtitle: who + ' 上传'
+				})
+				this.shareCardPath = path || ''
+			} catch (e) {
+				this.shareCardPath = ''
+			} finally {
+				this.shareCardBusy = false
 			}
 		},
 		avatarColor(userId) {
@@ -229,21 +288,41 @@ export default {
 				this.missing = true
 				return
 			}
+			const seq = ++this.loadSeq
 			try {
 				await withLoading(async () => {
 					const dish = await fetchDish(this.dishId)
+					if (seq !== this.loadSeq) return
 					if (!dish) {
 						this.dish = null
 						this.missing = true
+						this.cmtList = []
 						return
 					}
 					this.missing = false
 					this.coverBroken = false
 					this.dish = dish
-					this.comments = await fetchComments('dish', this.dishId)
+
+					let list = []
+					try {
+						list = await fetchComments('dish', this.dishId)
+					} catch (ce) {
+						list = []
+						uni.showToast({ title: ce.message || '评论加载失败', icon: 'none' })
+					}
+					if (seq !== this.loadSeq) return
+
+					// 强制换新数组引用，触发小程序列表更新
+					const rows = Array.isArray(list) ? list.slice() : []
+					this.cmtList = rows
+					if (rows.length) {
+						this.$set(this.dish, 'comment_count', rows.length)
+					}
+
 					if (isLoggedIn()) {
 						try {
 							const flags = await fetchDishFlags(this.dishId)
+							if (seq !== this.loadSeq) return
 							this.liked = flags.liked
 							this.favored = flags.favored
 						} catch (e) {
@@ -255,8 +334,13 @@ export default {
 						this.favored = false
 					}
 				})
+				if (seq !== this.loadSeq) return
+				this.shareCardPath = ''
+				this.$nextTick(() => this.prepareShareCard())
 			} catch (e) {
-				uni.showToast({ title: e.message || '加载失败', icon: 'none' })
+				if (seq === this.loadSeq) {
+					uni.showToast({ title: e.message || '加载失败', icon: 'none' })
+				}
 			}
 		},
 		goEdit() {
@@ -366,7 +450,7 @@ export default {
 			const tempId = 'tmp-' + Date.now()
 			const prev = this.dish.comment_count || 0
 			const profile = getLocalProfile() || {}
-			this.comments = [
+			this.cmtList = [
 				{
 					id: tempId,
 					content,
@@ -375,8 +459,8 @@ export default {
 					user_id: getAuthUserId(),
 					created_at: new Date().toISOString()
 				}
-			].concat(this.comments)
-			this.dish.comment_count = prev + 1
+			].concat(this.cmtList)
+			this.$set(this.dish, 'comment_count', prev + 1)
 			this.draft = ''
 			this.sending = true
 			try {
@@ -385,11 +469,11 @@ export default {
 					targetId: this.dishId,
 					content
 				})
-				const index = this.comments.findIndex((item) => item.id === tempId)
-				if (index >= 0) this.$set(this.comments, index, row)
+				const index = this.cmtList.findIndex((item) => item.id === tempId)
+				if (index >= 0) this.$set(this.cmtList, index, row)
 			} catch (e) {
-				this.comments = this.comments.filter((item) => item.id !== tempId)
-				this.dish.comment_count = prev
+				this.cmtList = this.cmtList.filter((item) => item.id !== tempId)
+				this.$set(this.dish, 'comment_count', prev)
 				this.draft = content
 				uni.showToast({ title: e.message || '评论失败', icon: 'none' })
 			} finally {
@@ -401,6 +485,10 @@ export default {
 </script>
 
 <style scoped>
+/* 单根容器，不改变原页面布局 */
+.root {
+	min-height: 100vh;
+}
 .page {
 	min-height: 100vh;
 	background: #f9f8f2;
@@ -564,8 +652,12 @@ export default {
 	background: #f0ede8;
 	color: #0f1a3d;
 }
-.tool-btn.primary {
+.tool-btn.share {
 	background: #1244cc;
+	color: #fff;
+}
+.tool-btn.primary {
+	background: #e8332a;
 	color: #fff;
 }
 .tool-btn.danger-outline {
@@ -625,13 +717,6 @@ export default {
 	color: #0f1a3d;
 	margin-bottom: 12px;
 }
-.comment-card {
-	background: #fff;
-	border-radius: 16px;
-	border: 1px solid rgba(0, 0, 0, 0.05);
-	padding: 0 16px;
-	margin-bottom: 12px;
-}
 .quiet {
 	display: block;
 	text-align: center;
@@ -639,13 +724,14 @@ export default {
 	color: #bbbbbb;
 	font-size: 14px;
 }
-.comment {
+.comment-row.cardish {
 	display: flex;
-	padding: 12px 0;
-	border-bottom: 1px solid rgba(0, 0, 0, 0.05);
-}
-.comment:last-child {
-	border-bottom: none;
+	margin-bottom: 8px;
+	padding: 12px 16px;
+	background: #fff;
+	border-radius: 16px;
+	border: 1px solid rgba(0, 0, 0, 0.05);
+	box-sizing: border-box;
 }
 .c-avatar {
 	width: 28px;
@@ -735,5 +821,13 @@ export default {
 }
 .send[disabled] {
 	opacity: 0.4;
+}
+/* 离屏画布，不参与页面布局 */
+.share-canvas {
+	position: fixed;
+	left: -9999px;
+	top: -9999px;
+	width: 500px;
+	height: 400px;
 }
 </style>

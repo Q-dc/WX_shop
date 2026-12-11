@@ -184,19 +184,21 @@ export default {
 		this.load({ fromPull: true, joinAfter: true })
 	},
 	methods: {
-		/** 分享给微信好友（右上角菜单 + 按钮共用） */
+		/** 分享给微信好友（右上角菜单 + 按钮共用）；席名放最前 */
 		getShareMessage() {
-			const title = (this.plan && this.plan.title) || '吃席啦'
+			const title = (this.plan && this.plan.title) || '一场吃席'
+			const time = this.timeText || ''
 			return {
-				title: `邀请你来吃席：${title}`,
+				title: time ? `${title} · ${time}` : `来吃席：${title}`,
 				path: '/pages/plan/detail?id=' + this.planId
 			}
 		},
 		/** 分享到朋友圈 */
 		getShareTimeline() {
-			const title = (this.plan && this.plan.title) || '吃席啦'
+			const title = (this.plan && this.plan.title) || '一场吃席'
+			const time = this.timeText || ''
 			return {
-				title: `邀请你来吃席：${title}`,
+				title: time ? `${title} · ${time}` : `来吃席：${title}`,
 				query: 'id=' + this.planId
 			}
 		},

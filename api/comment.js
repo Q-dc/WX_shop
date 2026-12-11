@@ -4,6 +4,7 @@
  */
 import { supabase, withReturning, oneRequired } from '@/utils/supabase.js'
 import { getLocalProfile, requireAuthUserId } from '@/api/auth.js'
+import { clearCache, MENU_CACHE_KEY, HOME_CACHE_KEY } from '@/utils/cache.js'
 
 /**
  * 把接口错误抛成 Error
@@ -27,65 +28,47 @@ function normalizeAvatarUrl(url) {
 }
 
 /**
- * 快照缺头像时，用 profiles 当前头像补上（仅展示，不回写）
- * @param {Array<object>} rows
- */
-async function fillMissingAvatars(rows) {
-	const list = rows || []
-	const needIds = []
-	list.forEach((row) => {
-		if (row && row.user_id && !normalizeAvatarUrl(row.avatar_snapshot)) {
-			needIds.push(row.user_id)
-		}
-	})
-	if (!needIds.length) {
-		return list.map((row) => ({
-			...row,
-			avatar_snapshot: normalizeAvatarUrl(row.avatar_snapshot)
-		}))
-	}
-	const uniq = Array.from(new Set(needIds))
-	const { data, error } = await supabase
-		.from('profiles')
-		.select('id, avatar_url, nickname')
-		.in('id', uniq)
-	if (error) {
-		return list.map((row) => ({
-			...row,
-			avatar_snapshot: normalizeAvatarUrl(row.avatar_snapshot)
-		}))
-	}
-	const byId = {}
-	;(data || []).forEach((p) => {
-		byId[p.id] = p
-	})
-	return list.map((row) => {
-		const snap = normalizeAvatarUrl(row.avatar_snapshot)
-		if (snap) return { ...row, avatar_snapshot: snap }
-		const p = byId[row.user_id]
-		return {
-			...row,
-			avatar_snapshot: normalizeAvatarUrl((p && p.avatar_url) || ''),
-			username_snapshot: row.username_snapshot || (p && p.nickname) || '微信用户'
-		}
-	})
-}
-
-/**
- * 拉取评论（匿名可读）
+ * 拉取评论（与吃席详情同一套 supabase 查询）
  * @param {'plan'|'dish'} targetType
  * @param {string} targetId
  */
 export async function fetchComments(targetType, targetId) {
-	const { data, error } = await supabase
+	const type = String(targetType || '').trim()
+	const id = String(targetId || '').trim()
+	if (!type || !id) return []
+
+	// 不加 order：适配器拼 nullslast 偶发异常；本地排序更稳
+	const res = await supabase
 		.from('comments')
-		.select('id, target_type, target_id, user_id, username_snapshot, avatar_snapshot, content, created_at')
-		.eq('target_type', targetType)
-		.eq('target_id', targetId)
-		.order('created_at', { ascending: false })
-		.limit(50)
-	raise(error, '加载评论失败')
-	return fillMissingAvatars(data || [])
+		.select(
+			'id,target_type,target_id,user_id,username_snapshot,avatar_snapshot,content,created_at'
+		)
+		.eq('target_type', type)
+		.eq('target_id', id)
+
+	const data = res && res.data
+	const error = res && res.error
+	// 仅真实错误才抛；空对象 / 无 message 不挡数据
+	if (error && (error.message || error.code)) {
+		raise(error, '加载评论失败')
+	}
+
+	const rows = Array.isArray(data) ? data.slice() : []
+	rows.sort((a, b) => {
+		const ta = new Date((a && a.created_at) || 0).getTime()
+		const tb = new Date((b && b.created_at) || 0).getTime()
+		return tb - ta
+	})
+	return rows.map((row) => ({
+		id: row.id,
+		target_type: row.target_type,
+		target_id: row.target_id,
+		user_id: row.user_id,
+		username_snapshot: row.username_snapshot || '微信用户',
+		avatar_snapshot: normalizeAvatarUrl(row.avatar_snapshot),
+		content: row.content || '',
+		created_at: row.created_at
+	}))
 }
 
 /**
@@ -111,6 +94,8 @@ export async function createComment(payload) {
 		).select('*'),
 		'评论失败，请重新登录后再试'
 	)
+	if (payload.targetType === 'dish') clearCache(MENU_CACHE_KEY)
+	if (payload.targetType === 'plan') clearCache(HOME_CACHE_KEY)
 	return {
 		...row,
 		avatar_snapshot: normalizeAvatarUrl(row.avatar_snapshot || profile.avatar_url || '')

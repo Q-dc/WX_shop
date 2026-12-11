@@ -15,6 +15,11 @@
 						<text class="icon bookmark" :class="{ onFav: dish.favorited }">★</text>
 						<text class="num">{{ dish.favorite_count || 0 }}</text>
 					</view>
+					<!-- 评论数：点开卡片看详情里的评论 -->
+					<view class="act">
+						<text class="icon soft">💬</text>
+						<text class="num">{{ dish.comment_count || 0 }}</text>
+					</view>
 				</view>
 				<text v-if="showEdit" class="edit" @tap.stop="$emit('edit')">修改</text>
 			</view>
@@ -122,6 +127,10 @@ export default {
 }
 .icon.onFav {
 	color: #1244cc;
+}
+.icon.soft {
+	font-size: 13px;
+	opacity: 0.75;
 }
 .num {
 	font-size: 12px;
