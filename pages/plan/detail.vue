@@ -67,10 +67,19 @@
 		<view class="sec">
 			<text class="sec-title">评论 {{ plan.comment_count || 0 }}</text>
 			<view v-for="item in comments" :key="item.id" class="comment">
-				<view class="c-avatar">{{ letter(item.username_snapshot) }}</view>
+				<!-- 有头像快照则展示图，否则首字占位 -->
+				<view class="c-avatar" :style="{ background: avatarColor(item.user_id) }" @tap="goCommentUser(item)">
+					<image
+						v-if="item.avatar_snapshot"
+						class="c-img"
+						:src="item.avatar_snapshot"
+						mode="aspectFill"
+					/>
+					<text v-else class="c-letter">{{ letter(item.username_snapshot) }}</text>
+				</view>
 				<view class="c-body">
 					<view class="c-top">
-						<text class="c-name">{{ item.username_snapshot || '微信用户' }}</text>
+						<text class="c-name" @tap="goCommentUser(item)">{{ item.username_snapshot || '微信用户' }}</text>
 						<text class="c-time">{{ timeOf(item.created_at) }}</text>
 					</view>
 					<text class="c-text">{{ item.content }}</text>
@@ -95,7 +104,7 @@
 <script>
 import NavBar from '@/components/nav-bar.vue'
 import EmptyState from '@/components/empty-state.vue'
-import { getAuthUserId, isLoggedIn, requireLogin, ensureAuthReady } from '@/api/auth.js'
+import { getAuthUserId, getLocalProfile, isLoggedIn, requireLogin, ensureAuthReady } from '@/api/auth.js'
 import {
 	fetchPlan,
 	fetchPlanItems,
@@ -158,8 +167,11 @@ export default {
 		if (isLoggedIn()) ensureAuthReady().catch(() => {})
 		this.load()
 	},
+	onPullDownRefresh() {
+		this.load(true)
+	},
 	methods: {
-		/** 分享给微信好友（右上角菜单 + 按钮共用）；进入后需手动点加入 */
+		/** 分享给微信好友（右上角菜单 + 按钮共用） */
 		getShareMessage() {
 			const title = (this.plan && this.plan.title) || '吃席啦'
 			return {
@@ -180,6 +192,11 @@ export default {
 			const s = String(userId || '')
 			const code = s ? s.charCodeAt(s.length - 1) : 0
 			return AVATAR_COLORS[code % AVATAR_COLORS.length]
+		},
+		/** 评论头像进用户主页 */
+		goCommentUser(item) {
+			if (!item || !item.user_id) return
+			uni.navigateTo({ url: '/pages/profile/user?id=' + item.user_id })
 		},
 		/** 菜品封面 */
 		coverOf(item) {
@@ -208,37 +225,63 @@ export default {
 			const uid = getAuthUserId()
 			this.joined = !!(uid && this.members.some((m) => m.user_id === uid))
 		},
-		/** 加载详情、成员、菜和评论 */
-		async load() {
+		/**
+		 * 加载详情、成员、菜和评论；登录后默认自动入席
+		 * @param {boolean} fromPull 是否来自下拉刷新
+		 */
+		async load(fromPull) {
 			if (!this.planId) {
 				this.missing = true
+				if (fromPull) uni.stopPullDownRefresh()
 				return
 			}
+			const run = async () => {
+				const plan = await fetchPlan(this.planId)
+				if (!plan) {
+					this.plan = null
+					this.missing = true
+					return
+				}
+				this.missing = false
+				this.plan = plan
+				const [items, comments, members] = await Promise.all([
+					fetchPlanItems(this.planId),
+					fetchComments('plan', this.planId),
+					fetchPlanMembers(this.planId)
+				])
+				this.items = items
+				this.comments = comments
+				this.members = members
+				this.syncJoined()
+				// 进入席位默认加入（已在席 / 未登录 / 已删则跳过）
+				await this.ensureJoined()
+			}
 			try {
-				await withLoading(async () => {
-					const plan = await fetchPlan(this.planId)
-					if (!plan) {
-						this.plan = null
-						this.missing = true
-						return
-					}
-					this.missing = false
-					this.plan = plan
-					const [items, comments, members] = await Promise.all([
-						fetchPlanItems(this.planId),
-						fetchComments('plan', this.planId),
-						fetchPlanMembers(this.planId)
-					])
-					this.items = items
-					this.comments = comments
-					this.members = members
-					this.syncJoined()
-				})
+				if (fromPull) await run()
+				else await withLoading(run)
 			} catch (e) {
 				uni.showToast({ title: e.message || '加载失败', icon: 'none' })
+			} finally {
+				if (fromPull) uni.stopPullDownRefresh()
 			}
 		},
-		/** 手动加入：未登录先登录，登录后仍需自己点加入 */
+		/** 已登录且未在席上则自动加入 */
+		async ensureJoined() {
+			if (!isLoggedIn()) return
+			if (!this.plan || this.plan.status === 'deleted') return
+			if (this.joined || this.joining) return
+			this.joining = true
+			try {
+				await joinPlan(this.planId)
+				this.members = await fetchPlanMembers(this.planId)
+				this.syncJoined()
+			} catch (e) {
+				// 自动加入失败不打断浏览，仍可手动点加入
+			} finally {
+				this.joining = false
+			}
+		},
+		/** 手动加入：未登录先登录 */
 		async onJoin() {
 			const redirect = '/pages/plan/detail?id=' + this.planId
 			if (!requireLogin({ redirect })) return
@@ -255,11 +298,11 @@ export default {
 				this.joining = false
 			}
 		},
-		/** 退出席 */
+		/** 退出席：退出后首页不再展示 */
 		onLeave() {
 			uni.showModal({
 				title: '退出吃席',
-				content: '确定退出这场吃席吗？',
+				content: '确定退出这场吃席吗？退出后首页不再展示。',
 				confirmColor: '#E8332A',
 				success: async (res) => {
 					if (!res.confirm) return
@@ -268,6 +311,11 @@ export default {
 						this.members = await fetchPlanMembers(this.planId)
 						this.syncJoined()
 						uni.showToast({ title: '已退出', icon: 'none' })
+						setTimeout(() => {
+							uni.navigateBack({
+								fail: () => uni.reLaunch({ url: '/pages/home/home' })
+							})
+						}, 400)
 					} catch (e) {
 						uni.showToast({ title: e.message || '退出失败', icon: 'none' })
 					}
@@ -331,10 +379,13 @@ export default {
 			const content = String(this.draft || '').trim()
 			if (!content || this.sending) return
 			const tempId = 'tmp-' + Date.now()
+			const profile = getLocalProfile() || {}
 			const temp = {
 				id: tempId,
 				content,
-				username_snapshot: '我',
+				user_id: getAuthUserId(),
+				username_snapshot: profile.nickname || '我',
+				avatar_snapshot: profile.avatar_url || '',
 				created_at: new Date().toISOString()
 			}
 			const prevCount = this.plan.comment_count || 0
@@ -571,13 +622,24 @@ export default {
 	width: 32px;
 	height: 32px;
 	border-radius: 50%;
+	overflow: hidden;
 	background: #efece3;
-	color: #1244cc;
+	color: #fff;
 	font-weight: 700;
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	font-size: 14px;
+	flex-shrink: 0;
+}
+.c-img {
+	width: 100%;
+	height: 100%;
+}
+.c-letter {
+	color: #fff;
+	font-size: 14px;
+	font-weight: 700;
 }
 .c-body {
 	flex: 1;

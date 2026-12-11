@@ -95,7 +95,9 @@
 			"path": "pages/plan/detail",
 			"style": {
 				"navigationStyle": "custom",
-				"navigationBarTitleText": "吃席详情"
+				"navigationBarTitleText": "吃席详情",
+				"enablePullDownRefresh": true,
+				"backgroundTextStyle": "dark"
 			}
 		},
 		{

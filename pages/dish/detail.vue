@@ -83,7 +83,16 @@
 			<text class="sec-title">全部评论</text>
 			<view v-if="comments.length" class="comment-card">
 				<view v-for="item in comments" :key="item.id" class="comment">
-					<view class="c-avatar" @tap="goCommentUser(item)">{{ letter(item.username_snapshot) }}</view>
+					<!-- 优先展示评论头像快照 -->
+					<view class="c-avatar" :style="{ background: avatarColor(item.user_id) }" @tap="goCommentUser(item)">
+						<image
+							v-if="item.avatar_snapshot"
+							class="c-img"
+							:src="item.avatar_snapshot"
+							mode="aspectFill"
+						/>
+						<text v-else class="c-letter">{{ letter(item.username_snapshot) }}</text>
+					</view>
 					<view class="c-body">
 						<view class="c-top">
 							<text class="c-name" @tap="goCommentUser(item)">{{ item.username_snapshot || '微信用户' }}</text>
@@ -117,7 +126,7 @@
 <script>
 import NavBar from '@/components/nav-bar.vue'
 import EmptyState from '@/components/empty-state.vue'
-import { getAuthUserId, isLoggedIn, requireLogin, ensureAuthReady } from '@/api/auth.js'
+import { getAuthUserId, getLocalProfile, isLoggedIn, requireLogin, ensureAuthReady } from '@/api/auth.js'
 import {
 	fetchDish,
 	fetchDishFlags,
@@ -356,11 +365,13 @@ export default {
 			if (!content || this.sending || !this.dish) return
 			const tempId = 'tmp-' + Date.now()
 			const prev = this.dish.comment_count || 0
+			const profile = getLocalProfile() || {}
 			this.comments = [
 				{
 					id: tempId,
 					content,
-					username_snapshot: '我',
+					username_snapshot: profile.nickname || '我',
+					avatar_snapshot: profile.avatar_url || '',
 					user_id: getAuthUserId(),
 					created_at: new Date().toISOString()
 				}
@@ -640,6 +651,7 @@ export default {
 	width: 28px;
 	height: 28px;
 	border-radius: 50%;
+	overflow: hidden;
 	background: #1244cc;
 	color: #fff;
 	font-weight: 700;
@@ -648,6 +660,15 @@ export default {
 	justify-content: center;
 	font-size: 12px;
 	flex-shrink: 0;
+}
+.c-img {
+	width: 100%;
+	height: 100%;
+}
+.c-letter {
+	color: #fff;
+	font-size: 12px;
+	font-weight: 700;
 }
 .c-body {
 	flex: 1;

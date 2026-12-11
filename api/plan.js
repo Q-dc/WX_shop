@@ -86,18 +86,49 @@ async function attachDishPreviews(plans) {
 }
 
 /**
- * 首页：未过期的进行中吃席（含菜品圆图）
+ * 首页：我还在席上的、未过期进行中吃席（退出后不再出现）
  * @param {{ page?: number, pageSize?: number }} opts
  */
 export async function fetchActivePlans(opts = {}) {
 	const page = opts.page || 0
 	const pageSize = opts.pageSize || PAGE_SIZE
 	const from = page * pageSize
+	const userId = getAuthUserId()
+	// 未登录：首页不展示他人席
+	if (!userId) return { list: [], hasMore: false }
+
+	// 仍在成员表的席（退出后删行，首页即消失）
+	const { data: memberships, error: memErr } = await supabase
+		.from('plan_members')
+		.select('plan_id')
+		.eq('user_id', userId)
+	raise(memErr, '加载吃席失败')
+
+	// 兼容旧数据：自己发起的也算（supabase-uni 无 .or，分两次再合并 id）
+	const { data: owned, error: ownedErr } = await supabase
+		.from('meal_plans')
+		.select('id')
+		.eq('creator_id', userId)
+		.eq('status', 'active')
+		.gte('dining_time', startOfTodayISO())
+	raise(ownedErr, '加载吃席失败')
+
+	const idMap = {}
+	;(memberships || []).forEach((m) => {
+		if (m && m.plan_id) idMap[m.plan_id] = true
+	})
+	;(owned || []).forEach((p) => {
+		if (p && p.id) idMap[p.id] = true
+	})
+	const planIds = Object.keys(idMap)
+	if (!planIds.length) return { list: [], hasMore: false }
+
 	const { data, error } = await supabase
 		.from('meal_plans')
 		.select(
 			'id, title, dining_time, address, creator_id, creator_nickname_snapshot, creator_avatar_snapshot, dish_count, comment_count, status, created_at'
 		)
+		.in('id', planIds)
 		.eq('status', 'active')
 		.gte('dining_time', startOfTodayISO())
 		.order('dining_time', { ascending: true })
@@ -160,7 +191,7 @@ export async function createPlan(payload) {
 	if (!title) throw new Error('请填写席面名称')
 	if (!payload.dining_time) throw new Error('请选择开席时间')
 	const snap = creatorSnapshot()
-	return oneRequired(
+	const plan = await oneRequired(
 		withReturning(
 			supabase.from('meal_plans').insert({
 				title,
@@ -174,6 +205,21 @@ export async function createPlan(payload) {
 		).select('*'),
 		'发起失败，请重新登录后再试'
 	)
+	// 发起人写入成员表，首页「待吃席」才能看到；重复则忽略
+	const { error: memErr } = await supabase.from('plan_members').insert({
+		plan_id: plan.id,
+		user_id: userId,
+		nickname_snapshot: snap.nickname,
+		avatar_snapshot: snap.avatar,
+		role: 'owner'
+	})
+	if (memErr) {
+		const msg = String(memErr.message || '')
+		if (memErr.code !== '23505' && msg.indexOf('duplicate') === -1) {
+			raise(memErr, '写入席成员失败')
+		}
+	}
+	return plan
 }
 
 /**
