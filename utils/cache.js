@@ -35,6 +35,16 @@ export function writeCache(key, value) {
 	} catch (e) {}
 }
 
+/**
+ * 清缓存
+ * @param {string} key
+ */
+export function clearCache(key) {
+	try {
+		uni.removeStorageSync(key)
+	} catch (e) {}
+}
+
 /** 吃席列表缓存 key */
 export const HOME_CACHE_KEY = 'shop_cache_home_v1'
 /** 菜单列表缓存 key */

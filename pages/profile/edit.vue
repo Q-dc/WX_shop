@@ -45,6 +45,7 @@ import {
 	refreshLocalProfile,
 	requireLogin
 } from '@/api/auth.js'
+import { clearCache, HOME_CACHE_KEY, MENU_CACHE_KEY } from '@/utils/cache.js'
 
 export default {
 	components: { NavBar },
@@ -149,6 +150,9 @@ export default {
 				this.publicId = next.public_id || this.publicId
 				this.originNickname = this.nickname
 				this.localAvatar = ''
+				// 清列表缓存，避免首页/菜单仍显示旧昵称头像
+				clearCache(HOME_CACHE_KEY)
+				clearCache(MENU_CACHE_KEY)
 				uni.showToast({ title: '已保存', icon: 'success' })
 				setTimeout(() => {
 					uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/profile/profile' }) })
