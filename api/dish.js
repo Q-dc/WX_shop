@@ -21,11 +21,11 @@ const DISH_LIST_COLS =
 	'id, name, image_url, use_default_image, description, tutorial_platform, tutorial_platform_other, tutorial_reference, creator_id, creator_nickname_snapshot, creator_avatar_snapshot, like_count, favorite_count, comment_count, is_public, created_at'
 
 /**
- * 转义 ilike 特殊字符
+ * 转义 like/ilike 通配符（supabase-uni 用 PostgREST 的 * 通配，勿用 %）
  * @param {string} s
  */
 function escapeIlike(s) {
-	return String(s || '').replace(/[%_\\]/g, '\\$&')
+	return String(s || '').replace(/[*_\\]/g, '\\$&')
 }
 
 /**
@@ -85,20 +85,43 @@ export async function fetchDishes(opts = {}) {
 	const page = opts.page || 0
 	const pageSize = opts.pageSize || PAGE_SIZE
 	const from = page * pageSize
-	let query = supabase
-		.from('dishes')
-		.select(DISH_LIST_COLS)
-		.is('deleted_at', null)
-		.order('created_at', { ascending: false })
-	if (opts.creatorId) query = query.eq('creator_id', opts.creatorId)
-	// 逛别人主页 / 菜单默认只看公开菜；我的上传由 includePrivateOwn 控制
-	if (opts.onlyPublic) query = query.eq('is_public', true)
 	const keyword = String(opts.keyword || '').trim()
-	if (keyword) {
-		const q = `%${escapeIlike(keyword)}%`
-		query = query.or(`name.ilike.${q},description.ilike.${q}`)
+
+	/** 列表公共条件（每次新建 builder，避免链式污染） */
+	function baseQuery() {
+		let query = supabase
+			.from('dishes')
+			.select(DISH_LIST_COLS)
+			.is('deleted_at', null)
+			.order('created_at', { ascending: false })
+		if (opts.creatorId) query = query.eq('creator_id', opts.creatorId)
+		// 逛别人主页 / 菜单默认只看公开菜
+		if (opts.onlyPublic) query = query.eq('is_public', true)
+		return query
 	}
-	const { data, error } = await query.range(from, from + pageSize - 1)
+
+	// supabase-uni 无 .or：关键字时菜名、描述各查一次再合并去重
+	if (keyword) {
+		const q = `*${escapeIlike(keyword)}*`
+		const scanTo = Math.min(199, from + pageSize * 5)
+		const [nameRes, descRes] = await Promise.all([
+			baseQuery().ilike('name', q).range(0, scanTo),
+			baseQuery().ilike('description', q).range(0, scanTo)
+		])
+		raise(nameRes.error, '加载菜品失败')
+		raise(descRes.error, '加载菜品失败')
+		const map = {}
+		;(nameRes.data || []).concat(descRes.data || []).forEach((row) => {
+			if (row && row.id) map[row.id] = row
+		})
+		const merged = Object.keys(map)
+			.map((id) => map[id])
+			.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+		const list = merged.slice(from, from + pageSize)
+		return { list, hasMore: merged.length > from + pageSize }
+	}
+
+	const { data, error } = await baseQuery().range(from, from + pageSize - 1)
 	raise(error, '加载菜品失败')
 	const list = data || []
 	return { list, hasMore: list.length === pageSize }
