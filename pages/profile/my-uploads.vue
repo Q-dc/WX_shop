@@ -12,6 +12,7 @@
 				<dish-card
 					:dish="item"
 					:show-edit="canMutate"
+					:show-social="canMutate"
 					@open="goDetail(item)"
 					@edit="goEdit(item)"
 				/>

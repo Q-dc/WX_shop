@@ -20,7 +20,7 @@
 		<view class="sec-title">上传的菜</view>
 		<view class="grid" v-if="dishes.length">
 			<view class="cell" v-for="item in dishes" :key="item.id">
-				<dish-card :dish="item" @open="goDetail(item)" />
+				<dish-card :dish="item" :show-social="canMutate" @open="goDetail(item)" />
 			</view>
 		</view>
 		<empty-state
@@ -44,6 +44,7 @@ import EmptyState from '@/components/empty-state.vue'
 import { getAuthUserId } from '@/api/auth.js'
 import { fetchPublicProfile, fetchUserPublicDishes } from '@/api/dish.js'
 import { withLoading } from '@/utils/loading.js'
+import { peekLoginActionsVisible } from '@/api/settings.js'
 
 export default {
 	components: { NavBar, DishCard, EmptyState },
@@ -66,7 +67,9 @@ export default {
 			/** 找不到 */
 			missing: false,
 			/** 头像失败 */
-			avatarBroken: false
+			avatarBroken: false,
+			/** 是否展示社交互动角标 */
+			canMutate: peekLoginActionsVisible()
 		}
 	},
 	computed: {
@@ -88,6 +91,9 @@ export default {
 			return
 		}
 		this.reload()
+	},
+	onShow() {
+		this.canMutate = peekLoginActionsVisible()
 	},
 	onPullDownRefresh() {
 		this.reload()

@@ -9,8 +9,8 @@
 			<text v-if="plan.address" class="addr">{{ plan.address }}</text>
 			<text class="who">{{ plan.creator_nickname_snapshot || '微信用户' }} 发起</text>
 
-			<view v-if="plan.status !== 'deleted'" class="hero-actions">
-				<!-- 微信要求 open-type=share 才能拉起转发 -->
+			<!-- 分享/加入/退出：社交互动，开关关时隐藏 -->
+			<view v-if="canMutate && plan.status !== 'deleted'" class="hero-actions">
 				<button class="share-btn" open-type="share">分享给好友</button>
 				<button
 					v-if="!joined && !joining"
@@ -25,8 +25,8 @@
 			</view>
 		</view>
 
-		<!-- 成员列表：谁点了加入 -->
-		<view class="sec" v-if="plan.status !== 'deleted'">
+		<!-- 成员列表：社交，开关关时隐藏 -->
+		<view class="sec" v-if="canMutate && plan.status !== 'deleted'">
 			<view class="sec-head">
 				<text class="sec-title">席上的人 {{ members.length }}</text>
 			</view>
@@ -66,10 +66,10 @@
 			<text v-if="!items.length" class="quiet">还没人把菜摆上来</text>
 		</view>
 
-		<view class="sec">
+		<!-- 评论区：用户交流，开关关时隐藏 -->
+		<view v-if="canMutate" class="sec">
 			<text class="sec-title">评论 {{ plan.comment_count || 0 }}</text>
 			<view v-for="item in comments" :key="item.id" class="comment">
-				<!-- 有头像快照则展示图，否则首字占位 -->
 				<view class="c-avatar" :style="{ background: avatarColor(item.user_id) }" @tap="goCommentUser(item)">
 					<image
 						v-if="item.avatar_snapshot"
@@ -92,7 +92,7 @@
 
 		<button v-if="canMutate && isOwner && plan.status !== 'deleted'" class="danger" @tap="onDelete">删除这场吃席</button>
 
-		<view class="composer">
+		<view v-if="canMutate" class="composer">
 			<input class="box" :value="draft" placeholder="说一句" maxlength="200" @input="onDraft" />
 			<button class="send" :disabled="sending" @tap="onSend">发送</button>
 		</view>
@@ -177,17 +177,18 @@ export default {
 	onShow() {
 		this.canMutate = peekLoginActionsVisible()
 		if (isLoggedIn()) ensureAuthReady().catch(() => {})
+		// 开关关时只浏览，不自动入席（社交）
+		const joinAfter = this.canMutate
 		const hasData = this.loadedOnce && this.plan && this.plan.id === this.planId
 		if (hasData && !this.needRefresh) {
-			// 同席再进：静默刷新，不挡界面
-			this.load({ silent: true, joinAfter: true })
+			this.load({ silent: true, joinAfter })
 			return
 		}
 		this.needRefresh = false
-		this.load({ silent: false, joinAfter: true })
+		this.load({ silent: false, joinAfter })
 	},
 	onPullDownRefresh() {
-		this.load({ fromPull: true, joinAfter: true })
+		this.load({ fromPull: true, joinAfter: this.canMutate })
 	},
 	methods: {
 		/** 分享给微信好友（右上角菜单 + 按钮共用）；席名放最前 */

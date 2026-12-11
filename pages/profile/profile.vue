@@ -24,7 +24,7 @@
 			<view v-else class="avatar placeholder">{{ avatarLetter }}</view>
 			<view class="user-meta">
 				<text class="nickname">{{ guestMode ? '点击登录' : (profile.nickname || '微信用户') }}</text>
-				<text class="sub">{{ guestMode ? '登录后可发起吃席、收藏和评论' : subLine }}</text>
+				<text class="sub">{{ guestHint }}</text>
 			</view>
 			<text class="arrow">›</text>
 		</view>
@@ -34,16 +34,19 @@
 				<text class="row-label">我的吃席</text>
 				<text class="arrow">›</text>
 			</view>
-			<view class="line"></view>
-			<view class="row" @tap="go('/pages/profile/my-favorites')">
-				<text class="row-label">我的收藏</text>
-				<text class="arrow">›</text>
-			</view>
-			<view class="line"></view>
-			<view class="row" @tap="go('/pages/profile/my-uploads')">
-				<text class="row-label">我上传的菜</text>
-				<text class="arrow">›</text>
-			</view>
+			<!-- 收藏/上传属社交与 UGC，开关关时隐藏入口 -->
+			<template v-if="canMutate">
+				<view class="line"></view>
+				<view class="row" @tap="go('/pages/profile/my-favorites')">
+					<text class="row-label">我的收藏</text>
+					<text class="arrow">›</text>
+				</view>
+				<view class="line"></view>
+				<view class="row" @tap="go('/pages/profile/my-uploads')">
+					<text class="row-label">我上传的菜</text>
+					<text class="arrow">›</text>
+				</view>
+			</template>
 			<view class="line"></view>
 			<view class="row" @tap="go('/pages/profile/edit')">
 				<text class="row-label">编辑资料</text>
@@ -74,6 +77,7 @@ import {
 	logout
 } from '@/api/auth.js'
 import { getCapsuleSafeArea } from '@/utils/safe-area.js'
+import { peekLoginActionsVisible } from '@/api/settings.js'
 export default {
 	components: { TabBar },
 	data() {
@@ -89,7 +93,9 @@ export default {
 			/** 本地资料 */
 			profile: {},
 			/** 头像是否加载失败 */
-			avatarBroken: false
+			avatarBroken: false,
+			/** 是否开放 UGC/社交入口 */
+			canMutate: peekLoginActionsVisible()
 		}
 	},
 	computed: {
@@ -102,6 +108,11 @@ export default {
 		/** 公开编号 */
 		subLine() {
 			return this.profile.public_id ? `编号 ${this.profile.public_id}` : '已登录'
+		},
+		/** 访客/登录副文案（关闭社交时不提评论收藏） */
+		guestHint() {
+			if (!this.guestMode) return this.subLine
+			return this.canMutate ? '登录后可发起吃席、收藏和评论' : '登录后可同步个人资料'
 		}
 	},
 	async onShow() {
@@ -113,6 +124,7 @@ export default {
 		this.headerPaddingTop = safe.headerPaddingTop
 		this.headerPaddingRight = safe.headerPaddingRight
 		this.navBarHeight = safe.navBarHeight
+		this.canMutate = peekLoginActionsVisible()
 		this.guestMode = !isLoggedIn()
 		this.avatarBroken = false
 		if (this.guestMode) {

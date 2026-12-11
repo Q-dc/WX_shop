@@ -1,10 +1,14 @@
 <script>
-import { ensureAuthReady, isLoggedIn } from '@/api/auth.js'
+import { ensureAuthReady, isLoggedIn, isGuest, enterAsGuest } from '@/api/auth.js'
 import { fetchLoginActionsVisible } from '@/api/settings.js'
 
 export default {
 	async onLaunch() {
 		console.log('吃席啦')
+		// 首次进入默认逛首页：无登录态则标访客，避免立刻跳登录页
+		if (!isLoggedIn() && !isGuest()) {
+			enterAsGuest()
+		}
 		// 启动时后台拉开关写本地；业务页只同步 peek，不再各自打接口
 		fetchLoginActionsVisible({ force: true }).catch(() => {})
 		// 启动立刻挂 token；临近过期后台续签，不挡页面

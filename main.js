@@ -6,9 +6,21 @@ import App from './App'
 import Vue from 'vue'
 Vue.config.productionTip = false
 
-// 开启右上角菜单「转发 / 分享到朋友圈」
+import { peekLoginActionsVisible } from '@/api/settings.js'
+
+// 右上角转发：开关关闭时隐藏（个人主体未开放社交类目）
 Vue.mixin({
+	onShow() {
+		try {
+			if (peekLoginActionsVisible()) {
+				uni.showShareMenu({ withShareTicket: true, menus: ['shareAppMessage', 'shareTimeline'] })
+			} else {
+				uni.hideShareMenu({ menus: ['shareAppMessage', 'shareTimeline'] })
+			}
+		} catch (e) {}
+	},
 	onShareAppMessage() {
+		if (!peekLoginActionsVisible()) return { title: '吃席啦', path: '/pages/home/home' }
 		if (typeof this.getShareMessage === 'function') return this.getShareMessage()
 		return {
 			title: '吃席啦',
@@ -16,6 +28,7 @@ Vue.mixin({
 		}
 	},
 	onShareTimeline() {
+		if (!peekLoginActionsVisible()) return { title: '吃席啦', query: '' }
 		if (typeof this.getShareTimeline === 'function') return this.getShareTimeline()
 		return {
 			title: '吃席啦',

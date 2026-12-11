@@ -4,7 +4,7 @@
 		<nav-bar title="我的收藏" fallback="/pages/profile/profile" />
 		<view class="grid" v-if="dishes.length">
 			<view class="cell" v-for="item in dishes" :key="item.id">
-				<dish-card :dish="item" @open="goDetail(item)" />
+				<dish-card :dish="item" :show-social="false" @open="goDetail(item)" />
 			</view>
 		</view>
 		<empty-state v-else-if="!loading" icon="♥" title="还没有收藏" desc="在菜品页点一下收藏" />
@@ -22,6 +22,7 @@ import EmptyState from '@/components/empty-state.vue'
 import { requireLogin } from '@/api/auth.js'
 import { fetchMyFavorites } from '@/api/dish.js'
 import { withLoading } from '@/utils/loading.js'
+import { ensureLoginActionsVisible } from '@/api/settings.js'
 
 export default {
 	components: { NavBar, DishCard, EmptyState },
@@ -39,7 +40,9 @@ export default {
 			loadingMore: false
 		}
 	},
-	onShow() {
+	async onShow() {
+		// 收藏属社交互动，开关关时挡页
+		if (!(await ensureLoginActionsVisible({ fallback: '/pages/profile/profile' }))) return
 		if (!requireLogin({ replace: true })) return
 		this.reload()
 	},

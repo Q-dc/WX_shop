@@ -3,7 +3,7 @@
  */
 import { supabase, oneOrNull } from '@/utils/supabase.js'
 
-/** 新增/编辑/删除入口开关 */
+/** UGC 发布/分享/交流入口开关（个人主体未开放社交类目时关） */
 export const LOGIN_ACTIONS_KEY = 'login_actions_visible'
 /** 本地持久化，供首屏同步读取 */
 const STORAGE_KEY = 'shop_setting_login_actions_v1'
@@ -61,7 +61,7 @@ export async function isSettingEnabled(key, fallback = false) {
 }
 
 /**
- * 是否允许新增/编辑/删除入口
+ * 是否允许 UGC 发布/分享/评论等社交入口
  * @param {{ force?: boolean }} [opts]
  * @returns {Promise<boolean>}
  */

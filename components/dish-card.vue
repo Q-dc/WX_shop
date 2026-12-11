@@ -5,8 +5,9 @@
 		<view class="info">
 			<text class="name">{{ dish.name || '未命名' }}</text>
 			<text v-if="dish.description" class="desc">{{ dish.description }}</text>
-			<view class="row">
-				<view class="actions">
+			<view v-if="showSocial || showEdit" class="row">
+				<!-- 点赞/收藏/评论：社交互动，开关关时隐藏 -->
+				<view v-if="showSocial" class="actions">
 					<view class="act" @tap.stop="$emit('like')">
 						<text class="icon" :class="{ on: dish.liked }">♥</text>
 						<text class="num">{{ dish.like_count || 0 }}</text>
@@ -15,7 +16,6 @@
 						<text class="icon bookmark" :class="{ onFav: dish.favorited }">★</text>
 						<text class="num">{{ dish.favorite_count || 0 }}</text>
 					</view>
-					<!-- 评论数：点开卡片看详情里的评论 -->
 					<view class="act">
 						<text class="icon soft">💬</text>
 						<text class="num">{{ dish.comment_count || 0 }}</text>
@@ -35,7 +35,9 @@ export default {
 		/** 菜品记录 */
 		dish: { type: Object, default: () => ({}) },
 		/** 是否显示修改入口 */
-		showEdit: { type: Boolean, default: false }
+		showEdit: { type: Boolean, default: false },
+		/** 是否显示点赞/收藏/评论（社交，跟 login_actions_visible） */
+		showSocial: { type: Boolean, default: true }
 	},
 	data() {
 		return {

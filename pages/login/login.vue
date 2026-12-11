@@ -39,7 +39,7 @@ export default {
 		/** 说明文案 */
 		descText() {
 			if (this.fromPlan) return '登录后可查看并选择是否加入这场吃席'
-			return '微信登录后即可发起吃席、上传菜品'
+			return '微信一键登录，同步头像与昵称'
 		}
 	},
 	onLoad() {

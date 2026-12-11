@@ -27,6 +27,7 @@
 			<view class="cell" v-for="item in dishes" :key="item.id">
 				<dish-card
 					:dish="cardDish(item)"
+					:show-social="canMutate"
 					@open="goDetail(item)"
 					@like="onLike(item)"
 					@fav="onFav(item)"

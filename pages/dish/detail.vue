@@ -56,21 +56,22 @@
 					<text class="copy">复制</text>
 				</view>
 
-				<!-- 分享保留；套模板/可见性/删除属新增编辑删除入口 -->
-				<view class="tool-row">
+				<!-- 分享/套模板/可见性/删除：属 UGC 社交，开关关闭时整行隐藏 -->
+				<view v-if="canMutate" class="tool-row">
 					<button class="tool-btn share" open-type="share">分享给好友</button>
-					<button v-if="canMutate && !isOwner" class="tool-btn primary" @tap="onUseTemplate">使用这道菜</button>
-					<button v-if="canMutate && isOwner" class="tool-btn" @tap="onTogglePublic">
+					<button v-if="!isOwner" class="tool-btn primary" @tap="onUseTemplate">使用这道菜</button>
+					<button v-if="isOwner" class="tool-btn" @tap="onTogglePublic">
 						{{ dish.is_public !== false ? '设为仅自己可见' : '设为所有人可见' }}
 					</button>
-					<button v-if="canMutate && isOwner" class="tool-btn danger-outline" @tap="onDelete">删除菜品</button>
+					<button v-if="isOwner" class="tool-btn danger-outline" @tap="onDelete">删除菜品</button>
 				</view>
 				<text v-if="canMutate && isOwner && dish.is_public === false" class="private-tip">
 					当前仅自己可见，分享后好友可能打不开；可先「设为所有人可见」
 				</text>
 			</view>
 
-			<view class="actions">
+			<!-- 点赞/收藏/评论数：社交互动，开关关时隐藏 -->
+			<view v-if="canMutate" class="actions">
 				<view class="act" @tap="onLike">
 					<text class="ico" :class="{ on: liked }">{{ liked ? '♥' : '♡' }}</text>
 					<text class="num">{{ dish.like_count || 0 }}</text>
@@ -85,8 +86,8 @@
 				</view>
 			</view>
 
-			<!-- 评论浏览与发送保留 -->
-			<view class="sec">
+			<!-- 评论区：用户交流，开关关时隐藏 -->
+			<view v-if="canMutate" class="sec">
 				<text class="sec-title">全部评论 {{ cmtCount }}</text>
 				<view v-for="item in cmtList" :key="item.id" class="comment-row cardish">
 					<view class="c-avatar" :style="{ background: avatarColor(item.user_id) }" @tap="goCommentUser(item)">
@@ -247,7 +248,8 @@ export default {
 		},
 		/** 预生成带文案的分享封面（失败重试一次） */
 		async prepareShareCard() {
-			if (!this.dish || this.shareCardBusy) return
+			// 开关关时不生成分享图
+			if (!this.canMutate || !this.dish || this.shareCardBusy) return
 			this.shareCardBusy = true
 			const who = this.dish.creator_nickname_snapshot || '微信用户'
 			const run = () =>
