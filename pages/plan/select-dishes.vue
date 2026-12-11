@@ -84,6 +84,7 @@ import {
 import { fetchDishes } from '@/api/dish.js'
 import { dishCover } from '@/utils/format.js'
 import { withLoading } from '@/utils/loading.js'
+import { ensureLoginActionsVisible } from '@/api/settings.js'
 
 export default {
 	components: { NavBar, EmptyState },
@@ -126,7 +127,8 @@ export default {
 			return n ? `加入这桌（${n}）` : '加入这桌'
 		}
 	},
-	onLoad(query) {
+	async onLoad(query) {
+		if (!(await ensureLoginActionsVisible())) return
 		if (!requireLogin({ replace: true })) return
 		const options = query || {}
 		this.mode = options.mode === 'create' || !options.planId ? 'create' : 'add'
@@ -138,7 +140,8 @@ export default {
 			}, 400)
 		}
 	},
-	onShow() {
+	async onShow() {
+		if (!(await ensureLoginActionsVisible({ silent: true }))) return
 		if (!requireLogin()) return
 		this.prepare()
 	},

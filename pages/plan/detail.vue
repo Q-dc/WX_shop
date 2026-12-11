@@ -9,7 +9,7 @@
 			<text v-if="plan.address" class="addr">{{ plan.address }}</text>
 			<text class="who">{{ plan.creator_nickname_snapshot || '微信用户' }} 发起</text>
 
-			<view v-if="plan.status !== 'deleted'" class="hero-actions">
+			<view v-if="showActions && plan.status !== 'deleted'" class="hero-actions">
 				<!-- 微信要求 open-type=share 才能拉起转发 -->
 				<button class="share-btn" open-type="share">分享给好友</button>
 				<button
@@ -26,7 +26,7 @@
 		</view>
 
 		<!-- 成员列表：谁点了加入 -->
-		<view class="sec" v-if="plan.status !== 'deleted'">
+		<view class="sec" v-if="showActions && plan.status !== 'deleted'">
 			<view class="sec-head">
 				<text class="sec-title">席上的人 {{ members.length }}</text>
 			</view>
@@ -51,7 +51,7 @@
 		<view class="sec">
 			<view class="sec-head">
 				<text class="sec-title">这桌菜</text>
-				<text v-if="plan.status !== 'deleted'" class="link" @tap="onAdd">加一道</text>
+				<text v-if="showActions && plan.status !== 'deleted'" class="link" @tap="onAdd">加一道</text>
 			</view>
 			<view v-for="item in items" :key="item.id" class="dish" @tap="goDish(item)">
 				<image class="cover" :src="coverOf(item)" mode="aspectFill" />
@@ -59,12 +59,12 @@
 					<text class="name">{{ (item.dishes && item.dishes.name) || item.dish_name_snapshot || '菜品' }}</text>
 					<text class="sub">{{ itemDesc(item) }}</text>
 				</view>
-				<text v-if="canRemove(item)" class="remove" @tap.stop="onRemove(item)">撤下</text>
+				<text v-if="showActions && canRemove(item)" class="remove" @tap.stop="onRemove(item)">撤下</text>
 			</view>
 			<text v-if="!items.length" class="quiet">还没人把菜摆上来</text>
 		</view>
 
-		<view class="sec">
+		<view v-if="showActions" class="sec">
 			<text class="sec-title">评论 {{ plan.comment_count || 0 }}</text>
 			<view v-for="item in comments" :key="item.id" class="comment">
 				<!-- 有头像快照则展示图，否则首字占位 -->
@@ -88,9 +88,9 @@
 			<text v-if="!comments.length" class="quiet">还没有评论</text>
 		</view>
 
-		<button v-if="isOwner && plan.status !== 'deleted'" class="danger" @tap="onDelete">删除这场吃席</button>
+		<button v-if="showActions && isOwner && plan.status !== 'deleted'" class="danger" @tap="onDelete">删除这场吃席</button>
 
-		<view class="composer">
+		<view v-if="showActions" class="composer">
 			<input class="box" :value="draft" placeholder="说一句" maxlength="200" @input="onDraft" />
 			<button class="send" :disabled="sending" @tap="onSend">发送</button>
 		</view>
@@ -118,6 +118,7 @@ import { fetchComments, createComment } from '@/api/comment.js'
 import { formatDiningTime, formatCommentTime, planItemCover } from '@/utils/format.js'
 import { withLoading } from '@/utils/loading.js'
 import { goTab } from '@/utils/nav.js'
+import { fetchLoginActionsVisible } from '@/api/settings.js'
 
 /** 头像底色 */
 const AVATAR_COLORS = ['#1244CC', '#E8332A', '#F5A623', '#2E7D32', '#6A1B9A', '#00838F']
@@ -151,7 +152,9 @@ export default {
 			/** 是否已成功加载过当前席 */
 			loadedOnce: false,
 			/** 需要静默刷新（从加菜等写操作返回） */
-			needRefresh: false
+			needRefresh: false,
+			/** 分享/评论/加菜等：跟 login_actions_visible */
+			showActions: false
 		}
 	},
 	computed: {
@@ -169,16 +172,21 @@ export default {
 		this.planId = (query && query.id) || ''
 		this.loadedOnce = false
 	},
-	onShow() {
+	async onShow() {
+		try {
+			this.showActions = await fetchLoginActionsVisible()
+		} catch (e) {
+			this.showActions = false
+		}
 		if (isLoggedIn()) ensureAuthReady().catch(() => {})
 		const hasData = this.loadedOnce && this.plan && this.plan.id === this.planId
 		if (hasData && !this.needRefresh) {
 			// 同席再进：静默刷新，不挡界面
-			this.load({ silent: true, joinAfter: true })
+			this.load({ silent: true, joinAfter: this.showActions })
 			return
 		}
 		this.needRefresh = false
-		this.load({ silent: false, joinAfter: true })
+		this.load({ silent: false, joinAfter: this.showActions })
 	},
 	onPullDownRefresh() {
 		this.load({ fromPull: true, joinAfter: true })

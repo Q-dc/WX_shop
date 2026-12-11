@@ -1,6 +1,6 @@
 <template>
 	<!-- 发起吃席第一步：对齐 Figma CreatePlan1 -->
-	<view class="page">
+	<view class="page" v-if="allowed">
 		<nav-bar title="发起吃席计划" />
 
 		<view class="body">
@@ -78,6 +78,7 @@ import NavBar from '@/components/nav-bar.vue'
 import { requireLogin } from '@/api/auth.js'
 import { readPlanDraft, savePlanDraft } from '@/api/plan.js'
 import { todayString, toISODateTime, splitDateTime } from '@/utils/format.js'
+import { ensureLoginActionsVisible } from '@/api/settings.js'
 
 export default {
 	components: { NavBar },
@@ -94,10 +95,15 @@ export default {
 			/** 名称校验错误 */
 			errTitle: '',
 			/** 时间校验错误 */
-			errTime: ''
+			errTime: '',
+			/** 是否允许展示本页（跟开关） */
+			allowed: false
 		}
 	},
-	onShow() {
+	async onShow() {
+		// 审核关闭 UGC：直接挡发起吃席页
+		if (!(await ensureLoginActionsVisible())) return
+		this.allowed = true
 		if (!requireLogin({ replace: true })) return
 		this.restoreDraft()
 	},

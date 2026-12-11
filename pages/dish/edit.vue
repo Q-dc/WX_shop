@@ -118,6 +118,7 @@ import NavBar from '@/components/nav-bar.vue'
 import { requireLogin } from '@/api/auth.js'
 import { fetchDish, createDish, updateDish, uploadDishImage } from '@/api/dish.js'
 import { PLATFORM_OPTIONS } from '@/utils/format.js'
+import { ensureLoginActionsVisible } from '@/api/settings.js'
 
 export default {
 	components: { NavBar },
@@ -171,7 +172,9 @@ export default {
 			return ''
 		}
 	},
-	onLoad(query) {
+	async onLoad(query) {
+		// 审核关闭时禁止上传/套模板/改菜入口页
+		if (!(await ensureLoginActionsVisible())) return
 		if (!requireLogin({ replace: true })) return
 		this.dishId = (query && query.id) || ''
 		this.templateId = (query && query.templateId) || ''

@@ -49,3 +49,22 @@ export function clearSettingsCache() {
 	cachedLoginActions = null
 	cachedAt = 0
 }
+
+/**
+ * 发起吃席 / 上传 / 发评等 UGC 入口守卫
+ * 开关关闭时提示并回首页，返回 false
+ * @param {{ silent?: boolean, fallback?: string }} [opts]
+ * @returns {Promise<boolean>}
+ */
+export async function ensureLoginActionsVisible(opts = {}) {
+	const ok = await fetchLoginActionsVisible()
+	if (ok) return true
+	if (!opts.silent) {
+		uni.showToast({ title: '功能暂未开放', icon: 'none' })
+	}
+	const url = opts.fallback || '/pages/home/home'
+	setTimeout(() => {
+		uni.reLaunch({ url })
+	}, 250)
+	return false
+}
