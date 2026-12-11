@@ -153,7 +153,7 @@ import { dishCover, DISH_DEFAULT, platformLabel, formatCommentTime } from '@/uti
 import { withLoading } from '@/utils/loading.js'
 import { markDirty, MENU_CACHE_KEY } from '@/utils/cache.js'
 import { makeDishShareCard, dishShareTitle } from '@/utils/share-card.js'
-import { fetchLoginActionsVisible, peekLoginActionsVisible } from '@/api/settings.js'
+import { peekLoginActionsVisible } from '@/api/settings.js'
 
 const AVATAR_COLORS = ['#1244CC', '#E8332A', '#F5A623', '#2E7D32', '#6A1B9A', '#00838F']
 
@@ -214,11 +214,7 @@ export default {
 		this.cmtList = []
 	},
 	onShow() {
-		fetchLoginActionsVisible()
-			.then((v) => {
-				this.canMutate = v
-			})
-			.catch(() => {})
+		this.canMutate = peekLoginActionsVisible()
 		if (isLoggedIn()) ensureAuthReady().catch(() => {})
 		this.load()
 	},

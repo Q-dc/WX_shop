@@ -22,7 +22,7 @@ import EmptyState from '@/components/empty-state.vue'
 import { requireLogin } from '@/api/auth.js'
 import { fetchMyPlans } from '@/api/plan.js'
 import { withLoading } from '@/utils/loading.js'
-import { fetchLoginActionsVisible, peekLoginActionsVisible } from '@/api/settings.js'
+import { peekLoginActionsVisible } from '@/api/settings.js'
 
 export default {
 	components: { NavBar, PlanCard, EmptyState },
@@ -38,11 +38,7 @@ export default {
 	},
 	onShow() {
 		if (!requireLogin({ replace: true })) return
-		fetchLoginActionsVisible()
-			.then((v) => {
-				this.canMutate = v
-			})
-			.catch(() => {})
+		this.canMutate = peekLoginActionsVisible()
 		this.load()
 	},
 	onPullDownRefresh() {

@@ -4,7 +4,7 @@
 import { supabase, withReturning, oneOrNull, oneRequired } from '@/utils/supabase.js'
 import { getAuthUserId, getLocalProfile, requireAuthUserId } from '@/api/auth.js'
 import { startOfTodayISO } from '@/utils/format.js'
-import { clearCache, HOME_CACHE_KEY } from '@/utils/cache.js'
+import { clearCache, markDirty, HOME_CACHE_KEY } from '@/utils/cache.js'
 
 /** 每页条数 */
 export const PAGE_SIZE = 20
@@ -272,6 +272,8 @@ export async function addPlanItems(planId, dishes) {
 	if (!rows.length) return []
 	const { data, error } = await withReturning(supabase.from('plan_items').insert(rows)).select('*')
 	raise(error, '加菜失败')
+	// 脏标：回首页静默刷新圆图/菜数，不清空缓存以免冷刷
+	markDirty(HOME_CACHE_KEY)
 	return data || []
 }
 
@@ -283,6 +285,7 @@ export async function removePlanItem(itemId) {
 	await requireAuthUserId()
 	const { error } = await supabase.from('plan_items').delete().eq('id', itemId)
 	raise(error, '撤菜失败')
+	markDirty(HOME_CACHE_KEY)
 }
 
 /**

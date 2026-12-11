@@ -87,14 +87,23 @@ export default {
 		this.init()
 	},
 	methods: {
-		/** 读取资料，只在进入时执行一次 */
+		/** 读取资料：优先本地缓存，缺关键字段时再回源 */
 		async init() {
 			if (!isLoggedIn()) {
 				requireLogin({ replace: true })
 				return
 			}
-			await restoreSession()
-			const profile = (await refreshLocalProfile()) || getLocalProfile() || {}
+			restoreSession().catch(() => {})
+			let profile = getLocalProfile() || {}
+			this.applyProfile(profile)
+			if (profile.public_id && (profile.nickname || profile.avatar_url)) return
+			try {
+				profile = (await refreshLocalProfile()) || profile
+				this.applyProfile(profile)
+			} catch (e) {}
+		},
+		/** 把资料填进表单 */
+		applyProfile(profile = {}) {
 			this.nickname = profile.nickname || ''
 			this.avatarUrl = profile.avatar_url || ''
 			this.publicId = profile.public_id || ''

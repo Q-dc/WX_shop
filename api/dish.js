@@ -334,6 +334,7 @@ export async function likeDish(dishId) {
 	const { error } = await supabase.from('dish_likes').insert({ user_id: userId, dish_id: dishId })
 	if (isDuplicate(error)) return
 	raise(error, '点赞失败')
+	markDirty(MENU_CACHE_KEY)
 }
 
 /**
@@ -344,6 +345,7 @@ export async function unlikeDish(dishId) {
 	const userId = await requireAuthUserId()
 	const { error } = await supabase.from('dish_likes').delete().eq('user_id', userId).eq('dish_id', dishId)
 	raise(error, '取消点赞失败')
+	markDirty(MENU_CACHE_KEY)
 }
 
 /**
@@ -355,6 +357,7 @@ export async function favoriteDish(dishId) {
 	const { error } = await supabase.from('favorites').insert({ user_id: userId, dish_id: dishId })
 	if (isDuplicate(error)) return
 	raise(error, '收藏失败')
+	markDirty(MENU_CACHE_KEY)
 }
 
 /**
@@ -365,6 +368,7 @@ export async function unfavoriteDish(dishId) {
 	const userId = await requireAuthUserId()
 	const { error } = await supabase.from('favorites').delete().eq('user_id', userId).eq('dish_id', dishId)
 	raise(error, '取消收藏失败')
+	markDirty(MENU_CACHE_KEY)
 }
 
 /**

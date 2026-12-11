@@ -72,7 +72,7 @@ import {
 	MENU_CACHE_KEY,
 	MENU_FRESH_MS
 } from '@/utils/cache.js'
-import { fetchLoginActionsVisible, peekLoginActionsVisible } from '@/api/settings.js'
+import { peekLoginActionsVisible } from '@/api/settings.js'
 
 export default {
 	components: { TabBar, DishCard, EmptyState },
@@ -119,11 +119,7 @@ export default {
 		this.headerPaddingTop = safe.headerPaddingTop
 		this.headerPaddingRight = safe.headerPaddingRight
 		this.navBarHeight = safe.navBarHeight
-		fetchLoginActionsVisible()
-			.then((v) => {
-				this.canMutate = v
-			})
-			.catch(() => {})
+		this.canMutate = peekLoginActionsVisible()
 		// Tab reLaunch 后内存空：先用本地缓存上屏，避免冷刷
 		this.applyMenuCache()
 		if (isLoggedIn()) ensureAuthReady().catch(() => {})
@@ -193,7 +189,9 @@ export default {
 			const silent = !reset || this.dishes.length > 0
 			const run = async () => {
 				const res = await fetchDishes({ page, keyword: this.keyword })
-				this.dishes = reset ? res.list : this.dishes.concat(res.list)
+				// 新数组引用，避免小程序静默刷新后同 key 不重绘
+				const list = Array.isArray(res.list) ? res.list.slice() : []
+				this.dishes = reset ? list : this.dishes.concat(list)
 				this.page = page
 				this.hasMore = res.hasMore
 				this.lastFetchAt = Date.now()

@@ -45,7 +45,7 @@ import { requireLogin } from '@/api/auth.js'
 import { fetchMyDishes, softDeleteDish } from '@/api/dish.js'
 import { withLoading } from '@/utils/loading.js'
 import { markDirty, MENU_CACHE_KEY } from '@/utils/cache.js'
-import { fetchLoginActionsVisible, peekLoginActionsVisible } from '@/api/settings.js'
+import { peekLoginActionsVisible } from '@/api/settings.js'
 
 export default {
 	components: { NavBar, DishCard, EmptyState },
@@ -67,11 +67,7 @@ export default {
 	},
 	onShow() {
 		if (!requireLogin({ replace: true })) return
-		fetchLoginActionsVisible()
-			.then((v) => {
-				this.canMutate = v
-			})
-			.catch(() => {})
+		this.canMutate = peekLoginActionsVisible()
 		this.reload()
 	},
 	onPullDownRefresh() {

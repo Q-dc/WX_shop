@@ -69,6 +69,7 @@ import {
 	isGuest,
 	ensureAuthReady,
 	getLocalProfile,
+	isLocalProfileFresh,
 	refreshLocalProfile,
 	logout
 } from '@/api/auth.js'
@@ -118,12 +119,14 @@ export default {
 			this.profile = {}
 			return
 		}
+		// 先本地上屏，避免每次进「我的」都打 profiles 接口
+		this.profile = getLocalProfile() || {}
+		ensureAuthReady().catch(() => {})
+		if (isLocalProfileFresh()) return
 		try {
-			await ensureAuthReady()
-			this.profile = (await refreshLocalProfile()) || getLocalProfile() || {}
-		} catch (e) {
-			this.profile = getLocalProfile() || {}
-		}
+			const next = await refreshLocalProfile()
+			if (next) this.profile = next
+		} catch (e) {}
 	},
 	methods: {
 		/** 头像加载失败 */

@@ -89,17 +89,22 @@ import EmptyState from '@/components/empty-state.vue'
 import { ensureAuthReady, isLoggedIn, isGuest, requireLogin } from '@/api/auth.js'
 import { fetchActivePlans } from '@/api/plan.js'
 import { fetchHeroImageUrls } from '@/api/dish.js'
-import { fetchLoginActionsVisible, peekLoginActionsVisible } from '@/api/settings.js'
+import { peekLoginActionsVisible } from '@/api/settings.js'
 import { getCapsuleSafeArea } from '@/utils/safe-area.js'
 import { withLoading } from '@/utils/loading.js'
 import {
 	readCache,
 	writeCache,
+	isDirty,
+	clearDirty,
 	HOME_CACHE_KEY,
 	HERO_CACHE_KEY,
 	HOME_CACHE_TTL,
 	HERO_CACHE_TTL
 } from '@/utils/cache.js'
+
+/** 首页列表新鲜窗口：无脏标时可跳过请求 */
+const HOME_FRESH_MS = 45 * 1000
 
 /** 默认头图 */
 const DEFAULT_HERO = '/static/hero-food.png'
@@ -181,20 +186,18 @@ export default {
 		this.headerPaddingTop = safe.headerPaddingTop
 		this.headerPaddingRight = safe.headerPaddingRight
 		this.heroHeight = 300 + Math.max(0, safe.headerPaddingTop - 20)
-		// 后台校正开关，不 force，不挡首屏
-		fetchLoginActionsVisible()
-			.then((v) => {
-				this.canMutate = v
-			})
-			.catch(() => {})
+		// 只读本地缓存，避免每进页打开关接口导致卡顿/闪
+		this.canMutate = peekLoginActionsVisible()
 		this.loadHeroImages(false)
-		const cached = readCache(HOME_CACHE_KEY, { maxAgeMs: HOME_CACHE_TTL })
+		const cached = readCache(HOME_CACHE_KEY, { maxAgeMs: HOME_CACHE_TTL, allowStale: true })
 		if (!this.plans.length && cached && cached.length) this.plans = cached
 		if (isLoggedIn()) {
 			ensureAuthReady().catch(() => {})
 		}
-		const fresh = this.lastFetchAt && Date.now() - this.lastFetchAt < 45000
-		if (fresh && this.plans.length && cached) return
+		const dirty = isDirty(HOME_CACHE_KEY)
+		const fresh = this.lastFetchAt && Date.now() - this.lastFetchAt < HOME_FRESH_MS
+		// 有列表且新鲜且无脏：直接展示，不请求（脏标优先，加菜/评论后必须静默拉）
+		if (!dirty && fresh && this.plans.length) return
 		this.reload(!!this.plans.length)
 	},
 	onPullDownRefresh() {
@@ -272,9 +275,10 @@ export default {
 			return (next || []).map((row) => {
 				const old = map[row.id]
 				if (!old) return row
+				// 接口带回 preview_items（含空数组）就用新的；仅缺字段时才保留旧圆图防闪
 				return {
 					...row,
-					preview_items: row.preview_items && row.preview_items.length
+					preview_items: Array.isArray(row.preview_items)
 						? row.preview_items
 						: old.preview_items
 				}
@@ -291,11 +295,18 @@ export default {
 			this.loading = true
 			const run = async () => {
 				const res = await fetchActivePlans({ page })
-				this.plans = reset ? this.mergePlans(this.plans, res.list) : this.plans.concat(res.list)
+				// 新数组引用，避免小程序同 key 列表不刷新
+				const next = reset
+					? this.mergePlans(this.plans, res.list)
+					: this.plans.concat(res.list || [])
+				this.plans = next.slice()
 				this.page = page
 				this.hasMore = res.hasMore
 				this.lastFetchAt = Date.now()
-				if (reset) writeCache(HOME_CACHE_KEY, this.plans)
+				if (reset) {
+					writeCache(HOME_CACHE_KEY, this.plans)
+					clearDirty(HOME_CACHE_KEY)
+				}
 			}
 			try {
 				if (silent) await run()

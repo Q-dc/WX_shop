@@ -12,6 +12,10 @@ import {
 
 const SESSION_KEY = 'shop_session'
 const PROFILE_KEY = 'shop_profile'
+/** 资料本地缓存时间，用于「我的」页避免每次打接口 */
+const PROFILE_CACHED_AT_KEY = 'shop_profile_cached_at'
+/** 资料新鲜窗口：10 分钟内不回源 */
+export const PROFILE_CACHE_TTL = 10 * 60 * 1000
 /** 本地业务用户键（现为 openid） */
 const PHONE_KEY = 'shop_phone'
 const LOGGED_IN_KEY = 'shop_logged_in'
@@ -430,6 +434,21 @@ export function getLocalProfile() {
 	return readStorage(PROFILE_KEY)
 }
 
+/**
+ * 本地资料是否仍新鲜（有缓存且未过 TTL）
+ * @param {number} [maxAgeMs]
+ */
+export function isLocalProfileFresh(maxAgeMs = PROFILE_CACHE_TTL) {
+	const profile = getLocalProfile()
+	if (!profile || !(profile.nickname || profile.avatar_url || profile.public_id)) return false
+	try {
+		const t = Number(uni.getStorageSync(PROFILE_CACHED_AT_KEY) || 0)
+		return t > 0 && Date.now() - t < maxAgeMs
+	} catch (e) {
+		return false
+	}
+}
+
 /** 业务用户 ID（openid） */
 export function getPhone() {
 	const id = uni.getStorageSync(PHONE_KEY)
@@ -440,6 +459,9 @@ export function getPhone() {
 
 export function setLocalProfile(profile) {
 	writeStorage(PROFILE_KEY, profile || null)
+	try {
+		uni.setStorageSync(PROFILE_CACHED_AT_KEY, Date.now())
+	} catch (e) {}
 	const id = profile?.openid || profile?.wechat_openid || profile?.id
 	if (id) writeStorage(PHONE_KEY, id)
 }
@@ -547,6 +569,7 @@ export async function logout() {
 function clearAuth() {
 	removeStorage(SESSION_KEY)
 	removeStorage(PROFILE_KEY)
+	removeStorage(PROFILE_CACHED_AT_KEY)
 	removeStorage(PHONE_KEY)
 	removeStorage(LOGGED_IN_KEY)
 	removeStorage('supabase.auth.token')

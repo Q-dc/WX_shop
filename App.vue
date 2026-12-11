@@ -5,8 +5,8 @@ import { fetchLoginActionsVisible } from '@/api/settings.js'
 export default {
 	async onLaunch() {
 		console.log('吃席啦')
-		// 预拉开关写本地缓存，首页首屏不闪
-		fetchLoginActionsVisible().catch(() => {})
+		// 启动时后台拉开关写本地；业务页只同步 peek，不再各自打接口
+		fetchLoginActionsVisible({ force: true }).catch(() => {})
 		// 启动立刻挂 token；临近过期后台续签，不挡页面
 		if (isLoggedIn()) {
 			try {
@@ -17,6 +17,8 @@ export default {
 		}
 	},
 	async onShow() {
+		// 回前台时静默刷新开关缓存
+		fetchLoginActionsVisible().catch(() => {})
 		if (!isLoggedIn()) return
 		try {
 			await ensureAuthReady()

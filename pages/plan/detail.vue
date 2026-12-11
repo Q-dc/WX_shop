@@ -120,7 +120,7 @@ import { fetchComments, createComment } from '@/api/comment.js'
 import { formatDiningTime, formatCommentTime, planItemCover } from '@/utils/format.js'
 import { withLoading } from '@/utils/loading.js'
 import { goTab } from '@/utils/nav.js'
-import { fetchLoginActionsVisible, peekLoginActionsVisible } from '@/api/settings.js'
+import { peekLoginActionsVisible } from '@/api/settings.js'
 
 /** 头像底色 */
 const AVATAR_COLORS = ['#1244CC', '#E8332A', '#F5A623', '#2E7D32', '#6A1B9A', '#00838F']
@@ -175,11 +175,7 @@ export default {
 		this.loadedOnce = false
 	},
 	onShow() {
-		fetchLoginActionsVisible()
-			.then((v) => {
-				this.canMutate = v
-			})
-			.catch(() => {})
+		this.canMutate = peekLoginActionsVisible()
 		if (isLoggedIn()) ensureAuthReady().catch(() => {})
 		const hasData = this.loadedOnce && this.plan && this.plan.id === this.planId
 		if (hasData && !this.needRefresh) {
