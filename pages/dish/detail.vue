@@ -55,7 +55,7 @@
 
 			<!-- 非本人：套用模板；本人：可见性 -->
 			<view class="tool-row">
-				<button v-if="!isOwner" class="tool-btn primary" @tap="onUseTemplate">使用这道菜的模板</button>
+				<button v-if="!isOwner" class="tool-btn primary" @tap="onUseTemplate">使用这道菜</button>
 				<button v-if="isOwner" class="tool-btn" @tap="onTogglePublic">
 					{{ dish.is_public !== false ? '设为仅自己可见' : '设为所有人可见' }}
 				</button>
