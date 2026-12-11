@@ -1,5 +1,5 @@
 <template>
-	<!-- 我上传的菜 -->
+	<!-- 我上传的菜：可见性标记 + 编辑 -->
 	<view class="page">
 		<nav-bar title="我上传的菜" action-text="上传" fallback="/pages/profile/profile" @action="onCreate" />
 		<view class="grid" v-if="dishes.length">
@@ -10,6 +10,12 @@
 					@open="goDetail(item)"
 					@edit="goEdit(item)"
 				/>
+				<view class="meta-row">
+					<text class="vis" :class="{ private: item.is_public === false }">
+						{{ item.is_public === false ? '仅自己可见' : '公开' }}
+					</text>
+					<text class="del" @tap="onDelete(item)">删除</text>
+				</view>
 			</view>
 		</view>
 		<empty-state
@@ -27,8 +33,9 @@ import NavBar from '@/components/nav-bar.vue'
 import DishCard from '@/components/dish-card.vue'
 import EmptyState from '@/components/empty-state.vue'
 import { requireLogin } from '@/api/auth.js'
-import { fetchMyDishes } from '@/api/dish.js'
+import { fetchMyDishes, softDeleteDish } from '@/api/dish.js'
 import { withLoading } from '@/utils/loading.js'
+import { clearCache, MENU_CACHE_KEY } from '@/utils/cache.js'
 
 export default {
 	components: { NavBar, DishCard, EmptyState },
@@ -75,6 +82,25 @@ export default {
 		/** 上传新菜 */
 		onCreate() {
 			uni.navigateTo({ url: '/pages/dish/edit' })
+		},
+		/** 删除 */
+		onDelete(item) {
+			uni.showModal({
+				title: '删除菜品',
+				content: `确定删除「${item.name}」？`,
+				confirmColor: '#E8332A',
+				success: async (res) => {
+					if (!res.confirm) return
+					try {
+						await softDeleteDish(item.id)
+						this.dishes = this.dishes.filter((d) => d.id !== item.id)
+						clearCache(MENU_CACHE_KEY)
+						uni.showToast({ title: '已删除', icon: 'success' })
+					} catch (e) {
+						uni.showToast({ title: e.message || '删除失败', icon: 'none' })
+					}
+				}
+			})
 		}
 	}
 }
@@ -96,12 +122,24 @@ export default {
 	padding: 6px;
 	box-sizing: border-box;
 }
-.edit {
-	display: block;
+.meta-row {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
 	margin-top: 6px;
-	text-align: center;
+	padding: 0 2px;
+}
+.vis {
+	font-size: 11px;
 	color: #1244cc;
-	font-size: 13px;
-	font-weight: 700;
+	font-weight: 600;
+}
+.vis.private {
+	color: #888;
+}
+.del {
+	font-size: 12px;
+	color: #e8332a;
+	font-weight: 600;
 }
 </style>

@@ -31,7 +31,7 @@
 				<text class="sec-title">席上的人 {{ members.length }}</text>
 			</view>
 			<view v-if="members.length" class="members">
-				<view v-for="m in members" :key="m.id" class="member">
+				<view v-for="m in members" :key="m.id" class="member" @tap="goUser(m)">
 					<view class="m-avatar" :style="{ background: avatarColor(m.user_id) }">
 						<image
 							v-if="m.avatar_snapshot"
@@ -273,6 +273,11 @@ export default {
 					}
 				}
 			})
+		},
+		/** 点头像进用户主页 */
+		goUser(m) {
+			if (!m || !m.user_id) return
+			uni.navigateTo({ url: '/pages/profile/user?id=' + m.user_id })
 		},
 		/** 打开菜品 */
 		goDish(item) {

@@ -91,6 +91,18 @@
 					@input="onOther"
 				/>
 			</view>
+
+			<view class="sec">
+				<view class="vis-row" @tap="isPublic = !isPublic">
+					<view class="vis-copy">
+						<text class="label no-mb">谁可以看</text>
+						<text class="vis-desc">{{ isPublic ? '所有人可见（可被套用模板）' : '仅自己可见' }}</text>
+					</view>
+					<view class="switch" :class="{ on: isPublic }">
+						<view class="knob" />
+					</view>
+				</view>
+			</view>
 		</view>
 
 		<view class="footer">
@@ -132,7 +144,11 @@ export default {
 			/** 保存中 */
 			saving: false,
 			/** 名称校验错误 */
-			errName: ''
+			errName: '',
+			/** 是否公开 */
+			isPublic: true,
+			/** 套用模板来源菜 id */
+			templateId: ''
 		}
 	},
 	computed: {
@@ -158,26 +174,55 @@ export default {
 	onLoad(query) {
 		if (!requireLogin({ replace: true })) return
 		this.dishId = (query && query.id) || ''
+		this.templateId = (query && query.templateId) || ''
 		if (this.dishId) this.load()
+		else if (this.templateId) this.loadTemplate()
 	},
 	methods: {
+		/**
+		 * 把菜数据填进表单
+		 * @param {object} dish
+		 * @param {{ asTemplate?: boolean }} opts 模板不沿用对方图片归属，只带文案
+		 */
+		applyDish(dish, opts = {}) {
+			this.name = dish.name || ''
+			this.description = dish.description || ''
+			let plat = dish.tutorial_platform || ''
+			if (plat === 'channels') plat = 'wechat-channels'
+			this.platform = plat
+			this.platformOther = dish.tutorial_platform_other || ''
+			this.reference = dish.tutorial_reference || ''
+			if (opts.asTemplate) {
+				// 套用模板：带走菜名/做法/教程，图片自选
+				this.remoteImage = ''
+				this.localImage = ''
+				this.useDefault = true
+				this.isPublic = true
+			} else {
+				this.remoteImage = dish.image_url || ''
+				this.useDefault = dish.use_default_image !== false && !dish.image_url
+				this.isPublic = dish.is_public !== false
+			}
+		},
 		/** 读取要编辑的菜 */
 		async load() {
 			try {
 				const dish = await fetchDish(this.dishId)
 				if (!dish) throw new Error('菜品不存在')
-				this.name = dish.name || ''
-				this.description = dish.description || ''
-				// 兼容旧 channels 编码
-				let plat = dish.tutorial_platform || ''
-				if (plat === 'channels') plat = 'wechat-channels'
-				this.platform = plat
-				this.platformOther = dish.tutorial_platform_other || ''
-				this.reference = dish.tutorial_reference || ''
-				this.remoteImage = dish.image_url || ''
-				this.useDefault = dish.use_default_image !== false && !dish.image_url
+				this.applyDish(dish)
 			} catch (e) {
 				uni.showToast({ title: e.message || '加载失败', icon: 'none' })
+			}
+		},
+		/** 套用别人的菜为模板（新建自己的菜） */
+		async loadTemplate() {
+			try {
+				const dish = await fetchDish(this.templateId)
+				if (!dish) throw new Error('模板菜不存在或不可见')
+				this.applyDish(dish, { asTemplate: true })
+				uni.showToast({ title: '已套用模板，可再修改后发布', icon: 'none' })
+			} catch (e) {
+				uni.showToast({ title: e.message || '套用失败', icon: 'none' })
 			}
 		},
 		/** 输入菜名 */
@@ -270,7 +315,8 @@ export default {
 					use_default_image: useDefault,
 					tutorial_platform: ref ? this.platform : '',
 					tutorial_platform_other: ref && this.platform === 'other' ? this.platformOther : '',
-					tutorial_reference: ref
+					tutorial_reference: ref,
+					is_public: this.isPublic
 				}
 				const saved = this.dishId ? await updateDish(this.dishId, payload) : await createDish(payload)
 				if (!saved || !saved.id) {
@@ -360,8 +406,57 @@ export default {
 	line-height: 1.4;
 	margin-bottom: 6px;
 }
+.label.no-mb {
+	margin-bottom: 0;
+}
 .label-row .label {
 	margin-bottom: 0;
+}
+.vis-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	background: #fff;
+	border-radius: 12px;
+	border: 1px solid rgba(0, 0, 0, 0.08);
+	padding: 12px 14px;
+}
+.vis-copy {
+	flex: 1;
+	min-width: 0;
+}
+.vis-desc {
+	display: block;
+	margin-top: 4px;
+	font-size: 12px;
+	color: #888;
+}
+.switch {
+	width: 44px;
+	height: 26px;
+	border-radius: 999px;
+	background: #e0ddd8;
+	position: relative;
+	flex-shrink: 0;
+	transition: background 0.2s;
+}
+.switch.on {
+	background: #1244cc;
+}
+.knob {
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	background: #fff;
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	transition: left 0.2s;
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+.switch.on .knob {
+	left: 20px;
 }
 .req {
 	margin-left: 4px;

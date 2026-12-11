@@ -69,6 +69,14 @@
 			}
 		},
 		{
+			"path": "pages/profile/user",
+			"style": {
+				"navigationStyle": "custom",
+				"navigationBarTitleText": "用户主页",
+				"enablePullDownRefresh": false
+			}
+		},
+		{
 			"path": "pages/plan/create",
 			"style": {
 				"navigationStyle": "custom",

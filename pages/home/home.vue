@@ -1,41 +1,59 @@
 <template>
-	<!-- 吃席首页：严格对齐 Figma Make HomeScreen -->
+	<!-- 吃席首页：顶部可滑动 banner，右上角用上传美食图 -->
 	<view class="page">
 		<view class="hero" :style="{ paddingTop: headerPaddingTop + 'px' }">
-			<!-- 右上食物图：贴边 + 左下大圆角 -->
-			<view class="hero-img-wrap" :style="{ paddingRight: 0 }">
-				<image class="hero-img" src="/static/hero-food.png" mode="aspectFill" />
-			</view>
- 
-			<view class="hero-inner" :style="{ paddingRight: headerPaddingRight + 'px' }">
-				<view class="brand-block">
-					<text class="brand">吃席啦</text>
-					<text class="en">SUNDAY TABLE</text>
-				</view>
-				<text class="tagline">· 一起吃饭，才是生活 ·</text>
+			<swiper
+				class="hero-swiper"
+				:style="{ height: heroHeight + 'px' }"
+				:current="heroIndex"
+				circular
+				autoplay
+				:interval="4500"
+				:duration="400"
+				@change="onHeroChange"
+			>
+				<swiper-item v-for="(slide, idx) in heroSlides" :key="idx">
+					<view class="slide">
+						<!-- 右上美食图：来自公开上传图，无则默认图 -->
+						<view class="hero-img-wrap">
+							<image class="hero-img" :src="slide.image" mode="aspectFill" />
+						</view>
 
-				<!-- 大标题三行，第三行蓝色 + 红色手绘下划线 -->
-				<view class="big">
-					<text class="line dark">今晚</text>
-					<text class="line dark">吃点</text>
-					<view class="hot-wrap">
-						<text class="line hot">热闹的</text>
-						<image class="underline" src="/static/hero-underline.png" mode="widthFix" />
+						<view class="hero-inner" :style="{ paddingRight: headerPaddingRight + 'px' }">
+							<view class="brand-block">
+								<text class="brand">吃席啦</text>
+								<text class="en">SUNDAY TABLE</text>
+							</view>
+							<text class="tagline">{{ slide.tagline }}</text>
+
+							<view class="big">
+								<text class="line dark">{{ slide.line1 }}</text>
+								<text class="line dark">{{ slide.line2 }}</text>
+								<view class="hot-wrap">
+									<text class="line hot">{{ slide.line3 }}</text>
+									<image class="underline" src="/static/hero-underline.png" mode="widthFix" />
+								</view>
+							</view>
+
+							<text class="sub">{{ slide.sub }}</text>
+						</view>
 					</view>
-				</view>
+				</swiper-item>
+			</swiper>
 
-				<text class="sub">好饭 · 好人 · 好时光</text>
-
-				<view class="cta-row">
-					<button class="cta" @tap="onCreate">
-						<text class="cta-plus">+</text>
-						<text class="cta-txt">发起吃席计划</text>
-					</button>
-					<view class="dots">
-						<view class="dot blue" />
-						<view class="dot blue" />
-						<view class="dot red" />
-					</view>
+			<view class="cta-row" :style="{ paddingRight: headerPaddingRight + 'px' }">
+				<button class="cta" @tap="onCreate">
+					<text class="cta-plus">+</text>
+					<text class="cta-txt">发起吃席计划</text>
+				</button>
+				<!-- 真实轮播指示点 -->
+				<view class="dots">
+					<view
+						v-for="(slide, idx) in heroSlides"
+						:key="'d' + idx"
+						class="dot"
+						:class="dotClass(idx)"
+					/>
 				</view>
 			</view>
 		</view>
@@ -69,9 +87,53 @@ import PlanCard from '@/components/plan-card.vue'
 import EmptyState from '@/components/empty-state.vue'
 import { ensureAuthReady, isLoggedIn, isGuest, requireLogin } from '@/api/auth.js'
 import { fetchActivePlans } from '@/api/plan.js'
+import { fetchDishes } from '@/api/dish.js'
 import { getCapsuleSafeArea } from '@/utils/safe-area.js'
 import { withLoading } from '@/utils/loading.js'
 import { readCache, writeCache, HOME_CACHE_KEY } from '@/utils/cache.js'
+
+/** 默认头图 */
+const DEFAULT_HERO = '/static/hero-food.png'
+
+/** 三屏文案（图随机换，文案轮换） */
+const HERO_COPY = [
+	{
+		tagline: '· 一起吃饭，才是生活 ·',
+		line1: '今晚',
+		line2: '吃点',
+		line3: '热闹的',
+		sub: '好饭 · 好人 · 好时光'
+	},
+	{
+		tagline: '· 一桌好菜，胜过千言 ·',
+		line1: '把菜',
+		line2: '摆上',
+		line3: '同一桌',
+		sub: '分享 · 加菜 · 一起吃'
+	},
+	{
+		tagline: '· 热气腾腾，刚刚好 ·',
+		line1: '约上',
+		line2: '喜欢的',
+		line3: '那几道',
+		sub: '周末 · 家宴 · 小聚'
+	}
+]
+
+/**
+ * 打乱数组（不改原数组）
+ * @param {Array} list
+ */
+function shuffle(list) {
+	const arr = (list || []).slice()
+	for (let i = arr.length - 1; i > 0; i--) {
+		const j = Math.floor(Math.random() * (i + 1))
+		const t = arr[i]
+		arr[i] = arr[j]
+		arr[j] = t
+	}
+	return arr
+}
 
 export default {
 	components: { TabBar, PlanCard, EmptyState },
@@ -81,6 +143,12 @@ export default {
 			headerPaddingTop: 20,
 			/** 避开胶囊的右距 */
 			headerPaddingRight: 16,
+			/** swiper 高度 */
+			heroHeight: 320,
+			/** 当前 banner 下标 */
+			heroIndex: 0,
+			/** banner 页：文案 + 图 */
+			heroSlides: HERO_COPY.map((c) => ({ ...c, image: DEFAULT_HERO })),
 			/** 吃席列表 */
 			plans: [],
 			/** 当前页码，从 0 开始 */
@@ -99,6 +167,7 @@ export default {
 		const safe = getCapsuleSafeArea()
 		this.headerPaddingTop = safe.headerPaddingTop
 		this.headerPaddingRight = safe.headerPaddingRight
+		this.heroHeight = 300 + Math.max(0, safe.headerPaddingTop - 20)
 		if (!this.plans.length) {
 			const cached = readCache(HOME_CACHE_KEY)
 			if (cached && cached.length) this.plans = cached
@@ -106,15 +175,48 @@ export default {
 		if (isLoggedIn()) {
 			ensureAuthReady().catch(() => {})
 		}
+		this.loadHeroImages()
 		this.reload(!!this.plans.length)
 	},
 	onPullDownRefresh() {
+		this.loadHeroImages()
 		this.reload(true)
 	},
 	onReachBottom() {
 		this.loadMore()
 	},
 	methods: {
+		/**
+		 * 指示点样式：当前红，其余蓝
+		 * @param {number} idx
+		 */
+		dotClass(idx) {
+			return idx === this.heroIndex ? 'red' : 'blue'
+		},
+		/** swiper 切换 */
+		onHeroChange(e) {
+			const i = e.detail && e.detail.current
+			this.heroIndex = typeof i === 'number' ? i : 0
+		},
+		/**
+		 * 用公开上传的美食图随机填右上角（最多 3 张）
+		 */
+		async loadHeroImages() {
+			try {
+				const res = await fetchDishes({ onlyPublic: true, page: 0, pageSize: 40 })
+				const urls = (res.list || [])
+					.filter((d) => d && d.image_url && !d.use_default_image)
+					.map((d) => d.image_url)
+				const picked = shuffle(urls).slice(0, 3)
+				while (picked.length < 3) picked.push(DEFAULT_HERO)
+				this.heroSlides = HERO_COPY.map((copy, i) => ({
+					...copy,
+					image: picked[i] || DEFAULT_HERO
+				}))
+			} catch (e) {
+				this.heroSlides = HERO_COPY.map((copy) => ({ ...copy, image: DEFAULT_HERO }))
+			}
+		},
 		/** 重新拉第一页 */
 		async reload(silent) {
 			await this.fetchPage(0, true, silent)
@@ -172,9 +274,17 @@ export default {
 }
 .hero {
 	position: relative;
-	overflow: hidden;
 	background: #f9f8f2;
-	padding-bottom: 24px;
+	padding-bottom: 8px;
+}
+.hero-swiper {
+	width: 100%;
+}
+.slide {
+	position: relative;
+	height: 100%;
+	overflow: hidden;
+	box-sizing: border-box;
 }
 .hero-img-wrap {
 	position: absolute;
@@ -196,6 +306,7 @@ export default {
 	position: relative;
 	z-index: 1;
 	padding-left: 20px;
+	padding-bottom: 8px;
 	box-sizing: border-box;
 }
 .brand {
@@ -254,7 +365,6 @@ export default {
 .sub {
 	display: block;
 	margin-top: 16px;
-	margin-bottom: 20px;
 	font-size: 11px;
 	color: #999999;
 	letter-spacing: 2px;
@@ -263,6 +373,8 @@ export default {
 	display: flex;
 	align-items: center;
 	gap: 12px;
+	padding: 12px 0 16px 20px;
+	box-sizing: border-box;
 }
 .cta {
 	margin: 0;
@@ -302,6 +414,8 @@ export default {
 	width: 8px;
 	height: 8px;
 	border-radius: 50%;
+	background: #1244cc;
+	transition: background 0.2s;
 }
 .dot.blue {
 	background: #1244cc;

@@ -1,9 +1,8 @@
 <template>
-	<!-- 菜品详情：对齐 Figma DishDetailScreen -->
+	<!-- 菜品详情：评论 / 套模板 / 可见性 / 删除 -->
 	<view class="page" v-if="dish">
 		<nav-bar title="菜品详情" />
 
-		<!-- 头图：无图时显示占位符，避免空白块 -->
 		<view class="hero-wrap">
 			<image
 				v-if="hasImage"
@@ -24,7 +23,25 @@
 					<text class="edit-txt">修改菜品</text>
 				</view>
 			</view>
-			<text class="who">由 {{ dish.creator_nickname_snapshot || '微信用户' }} 上传</text>
+
+			<!-- 点击头像/昵称进主页 -->
+			<view class="who-row" @tap="goUser">
+				<view class="who-avatar" :style="{ background: avatarColor(dish.creator_id) }">
+					<image
+						v-if="dish.creator_avatar_snapshot"
+						class="who-img"
+						:src="dish.creator_avatar_snapshot"
+						mode="aspectFill"
+					/>
+					<text v-else class="who-letter">{{ letter(dish.creator_nickname_snapshot) }}</text>
+				</view>
+				<view class="who-meta">
+					<text class="who">由 {{ dish.creator_nickname_snapshot || '微信用户' }} 上传</text>
+					<text class="who-tip">点击查看主页与菜品</text>
+				</view>
+				<text class="arrow">›</text>
+			</view>
+
 			<text v-if="dish.description" class="desc">{{ dish.description }}</text>
 
 			<view v-if="dish.tutorial_reference" class="tutorial" @tap="onCopy">
@@ -35,6 +52,16 @@
 				</view>
 				<text class="copy">复制</text>
 			</view>
+
+			<!-- 非本人：套用模板；本人：可见性 -->
+			<view class="tool-row">
+				<button v-if="!isOwner" class="tool-btn primary" @tap="onUseTemplate">使用这道菜的模板</button>
+				<button v-if="isOwner" class="tool-btn" @tap="onTogglePublic">
+					{{ dish.is_public !== false ? '设为仅自己可见' : '设为所有人可见' }}
+				</button>
+				<button v-if="isOwner" class="tool-btn danger-outline" @tap="onDelete">删除菜品</button>
+			</view>
+			<text v-if="isOwner && dish.is_public === false" class="private-tip">当前仅自己可见，他人主页与菜单不会出现</text>
 		</view>
 
 		<view class="actions">
@@ -56,10 +83,10 @@
 			<text class="sec-title">全部评论</text>
 			<view v-if="comments.length" class="comment-card">
 				<view v-for="item in comments" :key="item.id" class="comment">
-					<view class="c-avatar">{{ letter(item.username_snapshot) }}</view>
+					<view class="c-avatar" @tap="goCommentUser(item)">{{ letter(item.username_snapshot) }}</view>
 					<view class="c-body">
 						<view class="c-top">
-							<text class="c-name">{{ item.username_snapshot || '微信用户' }}</text>
+							<text class="c-name" @tap="goCommentUser(item)">{{ item.username_snapshot || '微信用户' }}</text>
 							<text class="c-time">{{ timeOf(item.created_at) }}</text>
 						</view>
 						<text class="c-text">{{ item.content }}</text>
@@ -83,7 +110,7 @@
 	</view>
 	<view v-else class="page">
 		<nav-bar title="菜品详情" />
-		<empty-state v-if="missing" title="这道菜不存在" />
+		<empty-state v-if="missing" title="这道菜不存在或不可见" />
 	</view>
 </template>
 
@@ -97,58 +124,48 @@ import {
 	likeDish,
 	unlikeDish,
 	favoriteDish,
-	unfavoriteDish
+	unfavoriteDish,
+	setDishPublic,
+	softDeleteDish
 } from '@/api/dish.js'
 import { fetchComments, createComment } from '@/api/comment.js'
 import { dishCover, DISH_DEFAULT, platformLabel, formatCommentTime } from '@/utils/format.js'
 import { withLoading } from '@/utils/loading.js'
+import { clearCache, MENU_CACHE_KEY } from '@/utils/cache.js'
+
+const AVATAR_COLORS = ['#1244CC', '#E8332A', '#F5A623', '#2E7D32', '#6A1B9A', '#00838F']
 
 export default {
 	components: { NavBar, EmptyState },
 	data() {
 		return {
-			/** 菜品 id */
 			dishId: '',
-			/** 菜品 */
 			dish: null,
-			/** 评论 */
 			comments: [],
-			/** 是否已点赞 */
 			liked: false,
-			/** 是否已收藏 */
 			favored: false,
-			/** 点赞请求中 */
 			likeBusy: false,
-			/** 收藏请求中 */
 			favBusy: false,
-			/** 评论草稿 */
 			draft: '',
-			/** 发送中 */
 			sending: false,
-			/** 封面失败 */
 			coverBroken: false,
-			/** 不存在 */
 			missing: false
 		}
 	},
 	computed: {
-		/** 是否有可展示的自定义图 */
 		hasImage() {
 			if (this.coverBroken || !this.dish) return false
 			if (this.dish.use_default_image) return false
 			return !!this.dish.image_url
 		},
-		/** 封面 */
 		cover() {
 			if (this.coverBroken) return DISH_DEFAULT
 			return dishCover(this.dish)
 		},
-		/** 教程平台文案 */
 		tutorialText() {
 			if (!this.dish) return ''
 			return platformLabel(this.dish.tutorial_platform, this.dish.tutorial_platform_other)
 		},
-		/** 是否上传者 */
 		isOwner() {
 			const id = getAuthUserId()
 			return !!(id && this.dish && this.dish.creator_id === id)
@@ -162,33 +179,42 @@ export default {
 		this.load()
 	},
 	methods: {
-		/** 分享这道菜 */
 		getShareMessage() {
 			return {
 				title: (this.dish && this.dish.name) || '吃席啦',
 				path: '/pages/dish/detail?id=' + this.dishId
 			}
 		},
-		/** 分享到朋友圈 */
 		getShareTimeline() {
 			return {
 				title: (this.dish && this.dish.name) || '吃席啦',
 				query: 'id=' + this.dishId
 			}
 		},
-		/** 封面失败 */
+		avatarColor(userId) {
+			const s = String(userId || '')
+			const code = s ? s.charCodeAt(s.length - 1) : 0
+			return AVATAR_COLORS[code % AVATAR_COLORS.length]
+		},
 		onCoverError() {
 			this.coverBroken = true
 		},
-		/** 评论时间 */
 		timeOf(iso) {
 			return formatCommentTime(iso)
 		},
-		/** 昵称首字 */
 		letter(name) {
 			return String(name || '友').trim().slice(0, 1)
 		},
-		/** 加载菜品、状态和评论 */
+		/** 进上传者主页 */
+		goUser() {
+			if (!this.dish || !this.dish.creator_id) return
+			uni.navigateTo({ url: '/pages/profile/user?id=' + this.dish.creator_id })
+		},
+		/** 评论者主页 */
+		goCommentUser(item) {
+			if (!item || !item.user_id) return
+			uni.navigateTo({ url: '/pages/profile/user?id=' + item.user_id })
+		},
 		async load() {
 			if (!this.dishId) {
 				this.missing = true
@@ -212,7 +238,6 @@ export default {
 							this.liked = flags.liked
 							this.favored = flags.favored
 						} catch (e) {
-							// 点赞态读取失败不挡详情
 							this.liked = false
 							this.favored = false
 						}
@@ -225,17 +250,65 @@ export default {
 				uni.showToast({ title: e.message || '加载失败', icon: 'none' })
 			}
 		},
-		/** 去编辑 */
 		goEdit() {
 			uni.navigateTo({ url: '/pages/dish/edit?id=' + this.dishId })
 		},
-		/** 复制教程 */
+		/** 套用为模板去发自己的菜 */
+		onUseTemplate() {
+			if (!requireLogin({ redirect: '/pages/dish/detail?id=' + this.dishId })) return
+			uni.navigateTo({ url: '/pages/dish/edit?templateId=' + this.dishId })
+		},
+		/** 切换公开/仅自己 */
+		onTogglePublic() {
+			if (!this.isOwner || !this.dish) return
+			const next = this.dish.is_public === false
+			const tip = next ? '设为所有人可见？' : '设为仅自己可见后，他人主页和菜单将看不到这道菜'
+			uni.showModal({
+				title: next ? '公开菜品' : '设为私密',
+				content: tip,
+				confirmColor: '#1244CC',
+				success: async (res) => {
+					if (!res.confirm) return
+					try {
+						await setDishPublic(this.dishId, next)
+						this.dish.is_public = next
+						clearCache(MENU_CACHE_KEY)
+						uni.showToast({ title: next ? '已公开' : '已设为仅自己可见', icon: 'none' })
+					} catch (e) {
+						uni.showToast({ title: e.message || '设置失败', icon: 'none' })
+					}
+				}
+			})
+		},
+		/** 软删除 */
+		onDelete() {
+			uni.showModal({
+				title: '删除菜品',
+				content: '删除后菜单和主页不再显示；已加入吃席的菜名快照仍会保留',
+				confirmColor: '#E8332A',
+				confirmText: '确认删除',
+				success: async (res) => {
+					if (!res.confirm) return
+					try {
+						await softDeleteDish(this.dishId)
+						clearCache(MENU_CACHE_KEY)
+						uni.showToast({ title: '已删除', icon: 'success' })
+						setTimeout(() => {
+							uni.navigateBack({
+								fail: () => uni.reLaunch({ url: '/pages/menu/menu' })
+							})
+						}, 400)
+					} catch (e) {
+						uni.showToast({ title: e.message || '删除失败', icon: 'none' })
+					}
+				}
+			})
+		},
 		onCopy() {
 			const text = (this.dish && this.dish.tutorial_reference) || ''
 			if (!text) return
 			uni.setClipboardData({ data: text })
 		},
-		/** 点赞 */
 		async onLike() {
 			if (!requireLogin({ redirect: '/pages/dish/detail?id=' + this.dishId })) return
 			if (this.likeBusy || !this.dish) return
@@ -255,7 +328,6 @@ export default {
 				this.likeBusy = false
 			}
 		},
-		/** 收藏 */
 		async onFav() {
 			if (!requireLogin({ redirect: '/pages/dish/detail?id=' + this.dishId })) return
 			if (this.favBusy || !this.dish) return
@@ -275,11 +347,9 @@ export default {
 				this.favBusy = false
 			}
 		},
-		/** 输入评论 */
 		onDraft(e) {
 			this.draft = String((e.detail && e.detail.value) || '')
 		},
-		/** 发送评论 */
 		async onSend() {
 			if (!requireLogin({ redirect: '/pages/dish/detail?id=' + this.dishId })) return
 			const content = String(this.draft || '').trim()
@@ -291,6 +361,7 @@ export default {
 					id: tempId,
 					content,
 					username_snapshot: '我',
+					user_id: getAuthUserId(),
 					created_at: new Date().toISOString()
 				}
 			].concat(this.comments)
@@ -376,11 +447,50 @@ export default {
 	font-weight: 700;
 	color: #1244cc;
 }
+.who-row {
+	margin-top: 14px;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+.who-avatar {
+	width: 36px;
+	height: 36px;
+	border-radius: 50%;
+	overflow: hidden;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+}
+.who-img {
+	width: 100%;
+	height: 100%;
+}
+.who-letter {
+	color: #fff;
+	font-size: 14px;
+	font-weight: 700;
+}
+.who-meta {
+	flex: 1;
+	min-width: 0;
+}
 .who {
 	display: block;
-	margin-top: 8px;
-	font-size: 12px;
+	font-size: 13px;
+	color: #0f1a3d;
+	font-weight: 600;
+}
+.who-tip {
+	display: block;
+	margin-top: 2px;
+	font-size: 11px;
 	color: #bbbbbb;
+}
+.arrow {
+	color: #ccc;
+	font-size: 20px;
 }
 .desc {
 	display: block;
@@ -425,6 +535,41 @@ export default {
 	flex-shrink: 0;
 	font-size: 11px;
 	color: #bbbbbb;
+}
+.tool-row {
+	margin-top: 14px;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+.tool-btn {
+	margin: 0;
+	height: 36px;
+	line-height: 36px;
+	padding: 0 14px;
+	border-radius: 12px;
+	font-size: 13px;
+	font-weight: 700;
+	background: #f0ede8;
+	color: #0f1a3d;
+}
+.tool-btn.primary {
+	background: #1244cc;
+	color: #fff;
+}
+.tool-btn.danger-outline {
+	background: #fff;
+	color: #e8332a;
+	border: 1px solid #f3c7c4;
+}
+.tool-btn::after {
+	border: none;
+}
+.private-tip {
+	display: block;
+	margin-top: 8px;
+	font-size: 12px;
+	color: #e8332a;
 }
 .actions {
 	background: #fff;

@@ -1,5 +1,5 @@
 /**
- * 菜品：列表、上传、点赞与收藏
+ * 菜品：列表、上传、点赞收藏、可见性、软删除、套用模板
  * 点赞/收藏只写关联表，计数由数据库触发器维护
  */
 import {
@@ -14,6 +14,10 @@ import { getAuthUserId, getLocalProfile, getLocalSession, requireAuthUserId } fr
 
 /** 每页条数 */
 export const PAGE_SIZE = 20
+
+/** 列表常用字段 */
+const DISH_LIST_COLS =
+	'id, name, image_url, use_default_image, description, tutorial_platform, tutorial_platform_other, tutorial_reference, creator_id, creator_nickname_snapshot, creator_avatar_snapshot, like_count, favorite_count, comment_count, is_public, created_at'
 
 /**
  * 转义 ilike 特殊字符
@@ -50,8 +54,8 @@ function creatorSnapshot() {
 }
 
 /**
- * 菜单列表
- * @param {{ page?: number, pageSize?: number, keyword?: string, creatorId?: string }} opts
+ * 菜单 / 用户主页菜品列表
+ * @param {{ page?: number, pageSize?: number, keyword?: string, creatorId?: string, onlyPublic?: boolean, includePrivateOwn?: boolean }} opts
  */
 export async function fetchDishes(opts = {}) {
 	const page = opts.page || 0
@@ -59,15 +63,15 @@ export async function fetchDishes(opts = {}) {
 	const from = page * pageSize
 	let query = supabase
 		.from('dishes')
-		.select(
-			'id, name, image_url, use_default_image, description, tutorial_platform, tutorial_platform_other, creator_id, creator_nickname_snapshot, creator_avatar_snapshot, like_count, favorite_count, comment_count, created_at'
-		)
+		.select(DISH_LIST_COLS)
+		.is('deleted_at', null)
 		.order('created_at', { ascending: false })
 	if (opts.creatorId) query = query.eq('creator_id', opts.creatorId)
+	// 逛别人主页 / 菜单默认只看公开菜；我的上传由 includePrivateOwn 控制
+	if (opts.onlyPublic) query = query.eq('is_public', true)
 	const keyword = String(opts.keyword || '').trim()
 	if (keyword) {
 		const q = `%${escapeIlike(keyword)}%`
-		// 菜名或描述模糊搜（对齐 Figma）
 		query = query.or(`name.ilike.${q},description.ilike.${q}`)
 	}
 	const { data, error } = await query.range(from, from + pageSize - 1)
@@ -77,16 +81,18 @@ export async function fetchDishes(opts = {}) {
 }
 
 /**
- * 菜品详情
+ * 菜品详情（私密/已删对他人不可见，由 RLS 挡）
  * @param {string} dishId
  */
 export async function fetchDish(dishId) {
-	const { data, error } = await oneOrNull(supabase.from('dishes').select('*').eq('id', dishId))
+	const { data, error } = await oneOrNull(
+		supabase.from('dishes').select('*').eq('id', dishId).is('deleted_at', null)
+	)
 	raise(error, '加载菜品失败')
 	return data
 }
 
-/** 我上传的菜（最多翻 10 页） */
+/** 我上传的菜（含私密，不含已删） */
 export async function fetchMyDishes() {
 	const userId = await requireAuthUserId()
 	const all = []
@@ -102,14 +108,50 @@ export async function fetchMyDishes() {
 }
 
 /**
- * 当前用户是否已点赞 / 收藏（未登录返回 false）
+ * 某人的公开菜（他人主页）
+ * @param {string} creatorId
+ */
+export async function fetchUserPublicDishes(creatorId) {
+	const all = []
+	let page = 0
+	let hasMore = true
+	while (hasMore && page < 10) {
+		const res = await fetchDishes({
+			creatorId,
+			onlyPublic: true,
+			page,
+			pageSize: 50
+		})
+		all.push.apply(all, res.list)
+		hasMore = res.hasMore
+		page += 1
+	}
+	return all
+}
+
+/**
+ * 读取公开资料（可被点头像进入）
+ * @param {string} userId auth uid
+ */
+export async function fetchPublicProfile(userId) {
+	const { data, error } = await oneOrNull(
+		supabase
+			.from('profiles')
+			.select('id, nickname, avatar_url, public_id, created_at')
+			.eq('id', userId)
+	)
+	raise(error, '加载用户资料失败')
+	return data
+}
+
+/**
+ * 当前用户是否已点赞 / 收藏
  * @param {string} dishId
  */
 export async function fetchDishFlags(dishId) {
 	const userId = getAuthUserId()
 	if (!userId) return { liked: false, favored: false }
 	await requireAuthUserId()
-	// 不可用 maybeSingle：uni 适配器 0 行会抛 Cannot coerce...
 	const [likeRes, favRes] = await Promise.all([
 		oneOrNull(
 			supabase.from('dish_likes').select('dish_id').eq('user_id', userId).eq('dish_id', dishId)
@@ -124,7 +166,7 @@ export async function fetchDishFlags(dishId) {
 }
 
 /**
- * 上传菜品图，路径第一段为 auth uid
+ * 上传菜品图
  * @param {string} localPath
  */
 export async function uploadDishImage(localPath) {
@@ -177,6 +219,7 @@ export async function createDish(payload) {
 				tutorial_reference: String(payload.tutorial_reference || '').trim(),
 				tutorial_platform: payload.tutorial_platform || '',
 				tutorial_platform_other: String(payload.tutorial_platform_other || '').trim(),
+				is_public: payload.is_public !== false,
 				creator_id: userId,
 				creator_nickname_snapshot: snap.nickname,
 				creator_avatar_snapshot: snap.avatar
@@ -187,7 +230,7 @@ export async function createDish(payload) {
 }
 
 /**
- * 修改自己的菜。不改点赞数，计数只由触发器写
+ * 修改自己的菜
  * @param {string} dishId
  * @param {object} payload
  */
@@ -195,21 +238,22 @@ export async function updateDish(dishId, payload) {
 	const userId = await requireAuthUserId()
 	const name = String(payload.name || '').trim()
 	if (!name) throw new Error('请填写菜名')
+	const patch = {
+		name,
+		image_url: payload.image_url || '',
+		use_default_image: !!payload.use_default_image,
+		description: String(payload.description || '').trim(),
+		tutorial_reference: String(payload.tutorial_reference || '').trim(),
+		tutorial_platform: payload.tutorial_platform || '',
+		tutorial_platform_other: String(payload.tutorial_platform_other || '').trim(),
+		updated_at: new Date().toISOString()
+	}
+	if (typeof payload.is_public === 'boolean') patch.is_public = payload.is_public
 	const { data, error } = await oneOrNull(
-		withReturning(
-			supabase.from('dishes').update({
-				name,
-				image_url: payload.image_url || '',
-				use_default_image: !!payload.use_default_image,
-				description: String(payload.description || '').trim(),
-				tutorial_reference: String(payload.tutorial_reference || '').trim(),
-				tutorial_platform: payload.tutorial_platform || '',
-				tutorial_platform_other: String(payload.tutorial_platform_other || '').trim(),
-				updated_at: new Date().toISOString()
-			})
-		)
+		withReturning(supabase.from('dishes').update(patch))
 			.eq('id', dishId)
 			.eq('creator_id', userId)
+			.is('deleted_at', null)
 			.select('*')
 	)
 	raise(error, '保存菜品失败')
@@ -218,7 +262,54 @@ export async function updateDish(dishId, payload) {
 }
 
 /**
- * 点赞。重复点赞视为成功
+ * 设置菜品是否对他人可见
+ * @param {string} dishId
+ * @param {boolean} isPublic
+ */
+export async function setDishPublic(dishId, isPublic) {
+	const userId = await requireAuthUserId()
+	const { data, error } = await oneOrNull(
+		withReturning(
+			supabase.from('dishes').update({
+				is_public: !!isPublic,
+				updated_at: new Date().toISOString()
+			})
+		)
+			.eq('id', dishId)
+			.eq('creator_id', userId)
+			.is('deleted_at', null)
+			.select('id, is_public')
+	)
+	raise(error, '设置可见性失败')
+	if (!data) throw new Error('只能设置自己的菜')
+	return data
+}
+
+/**
+ * 软删除自己的菜（席上关联仍保留快照）
+ * @param {string} dishId
+ */
+export async function softDeleteDish(dishId) {
+	const userId = await requireAuthUserId()
+	const { data, error } = await oneOrNull(
+		withReturning(
+			supabase.from('dishes').update({
+				deleted_at: new Date().toISOString(),
+				updated_at: new Date().toISOString()
+			})
+		)
+			.eq('id', dishId)
+			.eq('creator_id', userId)
+			.is('deleted_at', null)
+			.select('id')
+	)
+	raise(error, '删除失败')
+	if (!data) throw new Error('只能删除自己上传的菜')
+	return data
+}
+
+/**
+ * 点赞
  * @param {string} dishId
  */
 export async function likeDish(dishId) {
@@ -259,16 +350,16 @@ export async function unfavoriteDish(dishId) {
 	raise(error, '取消收藏失败')
 }
 
-/** 我的收藏，按收藏时间倒序 */
+/** 我的收藏 */
 export async function fetchMyFavorites() {
 	const userId = await requireAuthUserId()
 	const { data, error } = await supabase
 		.from('favorites')
 		.select(
-			'created_at, dishes:dishes!favorites_dish_id_fkey(id, name, image_url, use_default_image, like_count, favorite_count, comment_count, creator_nickname_snapshot, description)'
+			`created_at, dishes:dishes!favorites_dish_id_fkey(${DISH_LIST_COLS})`
 		)
 		.eq('user_id', userId)
 		.order('created_at', { ascending: false })
 	raise(error, '加载收藏失败')
-	return (data || []).map((row) => row.dishes).filter(Boolean)
+	return (data || []).map((row) => row.dishes).filter((d) => d && !d.deleted_at)
 }
