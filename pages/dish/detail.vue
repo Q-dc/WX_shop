@@ -125,7 +125,7 @@
 			<nav-bar title="菜品详情" />
 			<empty-state v-if="missing" title="这道菜不存在或不可见" />
 		</view>
-		<!-- 离屏画布：生成转发封面（5:4） -->
+		<!-- 分享封面画布：须在可视区域内（透明度 0），-9999 离屏会导致导出失败回退原图被微信顶部裁切 -->
 		<canvas
 			canvas-id="dishShareCard"
 			class="share-canvas"
@@ -228,8 +228,9 @@ export default {
 				title: dishShareTitle({ name, creator: who }),
 				path: '/pages/dish/detail?id=' + this.dishId
 			}
+			// 只用预裁好的 5:4 图；原图会被微信偏顶部裁切，看起来不垂直居中
 			if (this.shareCardPath) msg.imageUrl = this.shareCardPath
-			else if (this.cover) msg.imageUrl = this.cover
+			else this.prepareShareCard()
 			return msg
 		},
 		/** 分享到朋友圈 */
@@ -241,22 +242,29 @@ export default {
 				query: 'id=' + this.dishId
 			}
 			if (this.shareCardPath) msg.imageUrl = this.shareCardPath
-			else if (this.cover) msg.imageUrl = this.cover
+			else this.prepareShareCard()
 			return msg
 		},
-		/** 预生成带文案的分享封面 */
+		/** 预生成带文案的分享封面（失败重试一次） */
 		async prepareShareCard() {
 			if (!this.dish || this.shareCardBusy) return
 			this.shareCardBusy = true
-			try {
-				const who = this.dish.creator_nickname_snapshot || '微信用户'
-				const path = await makeDishShareCard({
+			const who = this.dish.creator_nickname_snapshot || '微信用户'
+			const run = () =>
+				makeDishShareCard({
 					canvasId: 'dishShareCard',
 					component: this,
 					imageSrc: this.cover || DISH_DEFAULT,
 					title: this.dish.name || '一道好菜',
 					subtitle: who + ' 上传'
 				})
+			try {
+				let path = ''
+				try {
+					path = await run()
+				} catch (e1) {
+					path = await run()
+				}
 				this.shareCardPath = path || ''
 			} catch (e) {
 				this.shareCardPath = ''
@@ -827,12 +835,15 @@ export default {
 .send[disabled] {
 	opacity: 0.4;
 }
-/* 离屏画布，不参与页面布局 */
+/* 画布放屏内但不可见，保证 canvasToTempFilePath 能导出 */
 .share-canvas {
 	position: fixed;
-	left: -9999px;
-	top: -9999px;
+	left: 0;
+	top: 0;
 	width: 500px;
 	height: 400px;
+	opacity: 0;
+	pointer-events: none;
+	z-index: -1;
 }
 </style>
