@@ -5,7 +5,7 @@
 			<text class="brand">吃席啦</text>
 			<text class="en">SUNDAY TABLE</text>
 			<text class="title">今晚吃点热闹的</text>
-			<text class="desc">微信登录后即可发起吃席、上传菜品</text>
+			<text class="desc">{{ descText }}</text>
 		</view>
 
 		<view class="actions">
@@ -19,27 +19,58 @@
 </template>
 
 <script>
-import { loginWithWechat, isLoggedIn, restoreSession, enterAsGuest } from '@/api/auth.js'
+import {
+	loginWithWechat,
+	isLoggedIn,
+	restoreSession,
+	enterAsGuest,
+	consumePendingRedirect
+} from '@/api/auth.js'
 
 export default {
 	data() {
 		return {
 			/** 登录请求中 */
-			loading: false
+			loading: false,
+			/** 是否来自吃席详情（分享/加入） */
+			fromPlan: false
 		}
 	},
+	computed: {
+		/** 说明文案 */
+		descText() {
+			if (this.fromPlan) return '登录后可查看并选择是否加入这场吃席'
+			return '微信登录后即可发起吃席、上传菜品'
+		}
+	},
+	onLoad() {
+		try {
+			const pending = uni.getStorageSync('shop_pending_redirect')
+			this.fromPlan = !!(pending && String(pending).indexOf('plan/detail') !== -1)
+		} catch (e) {}
+	},
 	async onShow() {
-		// 已有本地会话则直接进首页
+		// 已有本地会话则直接进目标页或首页
 		if (isLoggedIn()) {
 			await restoreSession()
 			if (isLoggedIn()) {
-				uni.reLaunch({ url: '/pages/home/home' })
+				this.goAfterAuth()
 			}
 		}
 	},
 	methods: {
+		/** 登录成功后回跳分享页，否则进首页 */
+		goAfterAuth() {
+			const redirect = consumePendingRedirect()
+			if (redirect) {
+				uni.reLaunch({ url: redirect })
+				return
+			}
+			uni.reLaunch({ url: '/pages/home/home' })
+		},
 		/** 暂不登录：访客进首页，可看公开列表 */
 		onSkip() {
+			consumePendingRedirect()
 			enterAsGuest()
 			uni.reLaunch({ url: '/pages/home/home' })
 		},
@@ -51,7 +82,7 @@ export default {
 				await loginWithWechat()
 				uni.showToast({ title: '登录成功', icon: 'success' })
 				setTimeout(() => {
-					uni.reLaunch({ url: '/pages/home/home' })
+					this.goAfterAuth()
 				}, 400)
 			} catch (err) {
 				console.error(err)

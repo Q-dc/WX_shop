@@ -1,12 +1,14 @@
 /**
  * 更新用户资料（昵称/头像）
+ * 同步刷新吃席成员、发起人、菜品创建者、评论上的快照，避免席上仍显示「微信用户」
  */
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type",
 };
 
 Deno.serve(async (req: Request) => {
@@ -69,6 +71,36 @@ Deno.serve(async (req: Request) => {
     } else {
       await admin.from("wechat_users").update(patch).eq("user_id", userId);
     }
+
+    // 同步各处展示用快照（席上的人 / 发起人 / 菜品上传者 / 评论）
+    const nick = updated.nickname || "";
+    const avatar = updated.avatar_url || "";
+    await Promise.all([
+      admin
+        .from("plan_members")
+        .update({ nickname_snapshot: nick, avatar_snapshot: avatar })
+        .eq("user_id", userId),
+      admin
+        .from("meal_plans")
+        .update({
+          creator_nickname_snapshot: nick,
+          creator_avatar_snapshot: avatar,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("creator_id", userId),
+      admin
+        .from("dishes")
+        .update({
+          creator_nickname_snapshot: nick,
+          creator_avatar_snapshot: avatar,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("creator_id", userId),
+      admin
+        .from("comments")
+        .update({ username_snapshot: nick, avatar_snapshot: avatar })
+        .eq("user_id", userId),
+    ]);
 
     return json({
       profile: {

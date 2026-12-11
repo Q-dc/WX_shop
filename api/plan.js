@@ -1,8 +1,8 @@
 /**
  * 吃席计划：列表、创建、软删除、加菜
  */
-import { supabase, withReturning } from '@/utils/supabase.js'
-import { getLocalProfile, requireAuthUserId } from '@/api/auth.js'
+import { supabase, withReturning, oneOrNull, oneRequired } from '@/utils/supabase.js'
+import { getAuthUserId, getLocalProfile, requireAuthUserId } from '@/api/auth.js'
 import { startOfTodayISO } from '@/utils/format.js'
 
 /** 每页条数 */
@@ -129,11 +129,7 @@ export async function fetchMyPlans() {
  * @param {string} planId
  */
 export async function fetchPlan(planId) {
-	const { data, error } = await supabase
-		.from('meal_plans')
-		.select('*')
-		.eq('id', planId)
-		.maybeSingle()
+	const { data, error } = await oneOrNull(supabase.from('meal_plans').select('*').eq('id', planId))
 	raise(error, '加载吃席失败')
 	return data
 }
@@ -164,22 +160,20 @@ export async function createPlan(payload) {
 	if (!title) throw new Error('请填写席面名称')
 	if (!payload.dining_time) throw new Error('请选择开席时间')
 	const snap = creatorSnapshot()
-	const { data, error } = await withReturning(
-		supabase.from('meal_plans').insert({
-			title,
-			dining_time: payload.dining_time,
-			address: String(payload.address || '').trim(),
-			creator_id: userId,
-			creator_nickname_snapshot: snap.nickname,
-			creator_avatar_snapshot: snap.avatar,
-			status: 'active'
-		})
+	return oneRequired(
+		withReturning(
+			supabase.from('meal_plans').insert({
+				title,
+				dining_time: payload.dining_time,
+				address: String(payload.address || '').trim(),
+				creator_id: userId,
+				creator_nickname_snapshot: snap.nickname,
+				creator_avatar_snapshot: snap.avatar,
+				status: 'active'
+			})
+		).select('*'),
+		'发起失败，请重新登录后再试'
 	)
-		.select('*')
-		.single()
-	raise(error, '发起吃席失败')
-	if (!data || !data.id) throw new Error('发起失败，请重新登录后再试')
-	return data
 }
 
 /**
@@ -188,16 +182,17 @@ export async function createPlan(payload) {
  */
 export async function softDeletePlan(planId) {
 	const userId = await requireAuthUserId()
-	const { data, error } = await withReturning(
-		supabase.from('meal_plans').update({
-			status: 'deleted',
-			updated_at: new Date().toISOString()
-		})
+	const { data, error } = await oneOrNull(
+		withReturning(
+			supabase.from('meal_plans').update({
+				status: 'deleted',
+				updated_at: new Date().toISOString()
+			})
+		)
+			.eq('id', planId)
+			.eq('creator_id', userId)
+			.select('id')
 	)
-		.eq('id', planId)
-		.eq('creator_id', userId)
-		.select('id')
-		.maybeSingle()
 	raise(error, '删除失败')
 	if (!data) throw new Error('没有权限删除这场吃席')
 	return data
@@ -242,4 +237,80 @@ export async function removePlanItem(itemId) {
 	await requireAuthUserId()
 	const { error } = await supabase.from('plan_items').delete().eq('id', itemId)
 	raise(error, '撤菜失败')
+}
+
+/**
+ * 吃席成员列表（按加入时间）
+ * @param {string} planId
+ */
+export async function fetchPlanMembers(planId) {
+	const { data, error } = await supabase
+		.from('plan_members')
+		.select('id, plan_id, user_id, nickname_snapshot, avatar_snapshot, role, created_at')
+		.eq('plan_id', planId)
+		.order('created_at', { ascending: true })
+	raise(error, '加载成员失败')
+	return data || []
+}
+
+/**
+ * 当前用户是否已在席上
+ * @param {string} planId
+ */
+export async function isPlanMember(planId) {
+	const userId = getAuthUserId()
+	if (!userId) return false
+	const { data, error } = await oneOrNull(
+		supabase.from('plan_members').select('id').eq('plan_id', planId).eq('user_id', userId)
+	)
+	raise(error, '读取成员状态失败')
+	return !!data
+}
+
+/**
+ * 登录后加入吃席（重复加入视为成功）
+ * @param {string} planId
+ */
+export async function joinPlan(planId) {
+	const userId = await requireAuthUserId()
+	const plan = await fetchPlan(planId)
+	if (!plan || plan.status !== 'active') throw new Error('这场吃席不存在或已结束')
+	const snap = creatorSnapshot()
+	const { data, error } = await oneOrNull(
+		withReturning(
+			supabase.from('plan_members').insert({
+				plan_id: planId,
+				user_id: userId,
+				nickname_snapshot: snap.nickname,
+				avatar_snapshot: snap.avatar,
+				role: plan.creator_id === userId ? 'owner' : 'member'
+			})
+		).select('*')
+	)
+	if (error) {
+		const msg = String(error.message || '')
+		if (error.code === '23505' || msg.indexOf('duplicate') !== -1) {
+			return { already: true }
+		}
+		raise(error, '加入失败')
+	}
+	return data || { already: true }
+}
+
+/**
+ * 退出吃席（发起人不可退，需删席）
+ * @param {string} planId
+ */
+export async function leavePlan(planId) {
+	const userId = await requireAuthUserId()
+	const plan = await fetchPlan(planId)
+	if (plan && plan.creator_id === userId) {
+		throw new Error('发起人不能退出，可删除这场吃席')
+	}
+	const { error } = await supabase
+		.from('plan_members')
+		.delete()
+		.eq('plan_id', planId)
+		.eq('user_id', userId)
+	raise(error, '退出失败')
 }

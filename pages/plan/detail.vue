@@ -1,5 +1,5 @@
 <template>
-	<!-- 吃席详情：菜单、评论、软删除 -->
+	<!-- 吃席详情：成员、分享加入、菜单、评论 -->
 	<view class="page" v-if="plan">
 		<nav-bar :title="plan.title || '吃席'" />
 
@@ -8,6 +8,44 @@
 			<text class="time">{{ timeText }}</text>
 			<text v-if="plan.address" class="addr">{{ plan.address }}</text>
 			<text class="who">{{ plan.creator_nickname_snapshot || '微信用户' }} 发起</text>
+
+			<view v-if="plan.status !== 'deleted'" class="hero-actions">
+				<!-- 微信要求 open-type=share 才能拉起转发 -->
+				<button class="share-btn" open-type="share">分享给好友</button>
+				<button
+					v-if="!joined && !joining"
+					class="join-btn"
+					:loading="joining"
+					@tap="onJoin"
+				>
+					加入这场吃席
+				</button>
+				<button v-else-if="joined && !isOwner" class="leave-btn" @tap="onLeave">退出</button>
+				<text v-else-if="joined" class="joined-tag">已在席上</text>
+			</view>
+		</view>
+
+		<!-- 成员列表：谁点了加入 -->
+		<view class="sec" v-if="plan.status !== 'deleted'">
+			<view class="sec-head">
+				<text class="sec-title">席上的人 {{ members.length }}</text>
+			</view>
+			<view v-if="members.length" class="members">
+				<view v-for="m in members" :key="m.id" class="member">
+					<view class="m-avatar" :style="{ background: avatarColor(m.user_id) }">
+						<image
+							v-if="m.avatar_snapshot"
+							class="m-img"
+							:src="m.avatar_snapshot"
+							mode="aspectFill"
+						/>
+						<text v-else class="m-letter">{{ letter(m.nickname_snapshot) }}</text>
+					</view>
+					<text class="m-name">{{ m.nickname_snapshot || '微信用户' }}</text>
+					<text v-if="m.role === 'owner'" class="m-role">发起</text>
+				</view>
+			</view>
+			<text v-else class="quiet">还没有人加入，分享给好友吧</text>
 		</view>
 
 		<view class="sec">
@@ -58,10 +96,21 @@
 import NavBar from '@/components/nav-bar.vue'
 import EmptyState from '@/components/empty-state.vue'
 import { getAuthUserId, isLoggedIn, requireLogin, ensureAuthReady } from '@/api/auth.js'
-import { fetchPlan, fetchPlanItems, softDeletePlan, removePlanItem } from '@/api/plan.js'
+import {
+	fetchPlan,
+	fetchPlanItems,
+	fetchPlanMembers,
+	joinPlan,
+	leavePlan,
+	softDeletePlan,
+	removePlanItem
+} from '@/api/plan.js'
 import { fetchComments, createComment } from '@/api/comment.js'
 import { formatDiningTime, formatCommentTime, planItemCover } from '@/utils/format.js'
 import { withLoading } from '@/utils/loading.js'
+
+/** 头像底色 */
+const AVATAR_COLORS = ['#1244CC', '#E8332A', '#F5A623', '#2E7D32', '#6A1B9A', '#00838F']
 
 export default {
 	components: { NavBar, EmptyState },
@@ -73,6 +122,12 @@ export default {
 			plan: null,
 			/** 席上的菜 */
 			items: [],
+			/** 成员 */
+			members: [],
+			/** 是否已加入 */
+			joined: false,
+			/** 加入中 */
+			joining: false,
 			/** 评论 */
 			comments: [],
 			/** 评论草稿 */
@@ -81,7 +136,7 @@ export default {
 			sending: false,
 			/** 找不到 */
 			missing: false,
-			/** 撤菜中，避免连点 */
+			/** 撤菜中 */
 			removing: false
 		}
 	},
@@ -104,19 +159,27 @@ export default {
 		this.load()
 	},
 	methods: {
-		/** 分享这场吃席 */
+		/** 分享给微信好友（右上角菜单 + 按钮共用）；进入后需手动点加入 */
 		getShareMessage() {
+			const title = (this.plan && this.plan.title) || '吃席啦'
 			return {
-				title: (this.plan && this.plan.title) || '吃席啦',
+				title: `邀请你来吃席：${title}`,
 				path: '/pages/plan/detail?id=' + this.planId
 			}
 		},
 		/** 分享到朋友圈 */
 		getShareTimeline() {
+			const title = (this.plan && this.plan.title) || '吃席啦'
 			return {
-				title: (this.plan && this.plan.title) || '吃席啦',
+				title: `邀请你来吃席：${title}`,
 				query: 'id=' + this.planId
 			}
+		},
+		/** 头像色 */
+		avatarColor(userId) {
+			const s = String(userId || '')
+			const code = s ? s.charCodeAt(s.length - 1) : 0
+			return AVATAR_COLORS[code % AVATAR_COLORS.length]
 		},
 		/** 菜品封面 */
 		coverOf(item) {
@@ -140,7 +203,12 @@ export default {
 			if (!this.plan || this.plan.status === 'deleted') return false
 			return !!getAuthUserId()
 		},
-		/** 加载详情、菜和评论 */
+		/** 刷新成员态 */
+		syncJoined() {
+			const uid = getAuthUserId()
+			this.joined = !!(uid && this.members.some((m) => m.user_id === uid))
+		},
+		/** 加载详情、成员、菜和评论 */
 		async load() {
 			if (!this.planId) {
 				this.missing = true
@@ -156,12 +224,55 @@ export default {
 					}
 					this.missing = false
 					this.plan = plan
-					this.items = await fetchPlanItems(this.planId)
-					this.comments = await fetchComments('plan', this.planId)
+					const [items, comments, members] = await Promise.all([
+						fetchPlanItems(this.planId),
+						fetchComments('plan', this.planId),
+						fetchPlanMembers(this.planId)
+					])
+					this.items = items
+					this.comments = comments
+					this.members = members
+					this.syncJoined()
 				})
 			} catch (e) {
 				uni.showToast({ title: e.message || '加载失败', icon: 'none' })
 			}
+		},
+		/** 手动加入：未登录先登录，登录后仍需自己点加入 */
+		async onJoin() {
+			const redirect = '/pages/plan/detail?id=' + this.planId
+			if (!requireLogin({ redirect })) return
+			if (this.joining || this.joined) return
+			this.joining = true
+			try {
+				await joinPlan(this.planId)
+				this.members = await fetchPlanMembers(this.planId)
+				this.syncJoined()
+				uni.showToast({ title: '已加入', icon: 'success' })
+			} catch (e) {
+				uni.showToast({ title: e.message || '加入失败', icon: 'none' })
+			} finally {
+				this.joining = false
+			}
+		},
+		/** 退出席 */
+		onLeave() {
+			uni.showModal({
+				title: '退出吃席',
+				content: '确定退出这场吃席吗？',
+				confirmColor: '#E8332A',
+				success: async (res) => {
+					if (!res.confirm) return
+					try {
+						await leavePlan(this.planId)
+						this.members = await fetchPlanMembers(this.planId)
+						this.syncJoined()
+						uni.showToast({ title: '已退出', icon: 'none' })
+					} catch (e) {
+						uni.showToast({ title: e.message || '退出失败', icon: 'none' })
+					}
+				}
+			})
 		},
 		/** 打开菜品 */
 		goDish(item) {
@@ -170,7 +281,7 @@ export default {
 		},
 		/** 去加菜 */
 		onAdd() {
-			if (!requireLogin()) return
+			if (!requireLogin({ redirect: '/pages/plan/detail?id=' + this.planId })) return
 			uni.navigateTo({ url: '/pages/plan/select-dishes?mode=add&planId=' + this.planId })
 		},
 		/** 确认后撤下一道菜 */
@@ -187,7 +298,7 @@ export default {
 				}
 			})
 		},
-		/** 撤菜，失败则回滚 */
+		/** 撤菜 */
 		doRemove(item) {
 			if (this.removing || !this.plan) return
 			const prevItems = this.items.slice()
@@ -209,9 +320,9 @@ export default {
 		onDraft(e) {
 			this.draft = String((e.detail && e.detail.value) || '')
 		},
-		/** 发送评论，失败则回滚 */
+		/** 发送评论 */
 		async onSend() {
-			if (!requireLogin()) return
+			if (!requireLogin({ redirect: '/pages/plan/detail?id=' + this.planId })) return
 			const content = String(this.draft || '').trim()
 			if (!content || this.sending) return
 			const tempId = 'tmp-' + Date.now()
@@ -300,6 +411,95 @@ export default {
 	margin-top: 6px;
 	font-size: 14px;
 	color: #5c6785;
+}
+.hero-actions {
+	margin-top: 14px;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+.share-btn,
+.join-btn,
+.leave-btn {
+	margin: 0;
+	height: 36px;
+	line-height: 36px;
+	padding: 0 14px;
+	border-radius: 12px;
+	font-size: 13px;
+	font-weight: 700;
+}
+.share-btn {
+	background: #1244cc;
+	color: #fff;
+}
+.join-btn {
+	background: #e8332a;
+	color: #fff;
+}
+.leave-btn {
+	background: #f0ede8;
+	color: #555;
+}
+.share-btn::after,
+.join-btn::after,
+.leave-btn::after {
+	border: none;
+}
+.joined-tag {
+	font-size: 12px;
+	font-weight: 600;
+	color: #1244cc;
+	background: #eef2ff;
+	padding: 6px 10px;
+	border-radius: 999px;
+}
+.members {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 14px 12px;
+	margin-top: 12px;
+}
+.member {
+	width: 56px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+}
+.m-avatar {
+	width: 44px;
+	height: 44px;
+	border-radius: 50%;
+	overflow: hidden;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+.m-img {
+	width: 100%;
+	height: 100%;
+}
+.m-letter {
+	color: #fff;
+	font-size: 16px;
+	font-weight: 700;
+}
+.m-name {
+	margin-top: 4px;
+	font-size: 11px;
+	color: #0f1a3d;
+	max-width: 56px;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	text-align: center;
+}
+.m-role {
+	margin-top: 2px;
+	font-size: 10px;
+	color: #e8332a;
+	font-weight: 600;
 }
 .sec-head {
 	display: flex;
@@ -425,6 +625,7 @@ export default {
 .box {
 	flex: 1;
 	height: 40px;
+	line-height: 40px;
 	background: #fff;
 	border-radius: 999px;
 	padding: 0 14px;

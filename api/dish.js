@@ -6,7 +6,9 @@ import {
 	supabase,
 	supabaseAnonKey,
 	supabaseUrl as SUPABASE_URL,
-	withReturning
+	withReturning,
+	oneOrNull,
+	oneRequired
 } from '@/utils/supabase.js'
 import { getAuthUserId, getLocalProfile, getLocalSession, requireAuthUserId } from '@/api/auth.js'
 
@@ -79,7 +81,7 @@ export async function fetchDishes(opts = {}) {
  * @param {string} dishId
  */
 export async function fetchDish(dishId) {
-	const { data, error } = await supabase.from('dishes').select('*').eq('id', dishId).maybeSingle()
+	const { data, error } = await oneOrNull(supabase.from('dishes').select('*').eq('id', dishId))
 	raise(error, '加载菜品失败')
 	return data
 }
@@ -107,19 +109,14 @@ export async function fetchDishFlags(dishId) {
 	const userId = getAuthUserId()
 	if (!userId) return { liked: false, favored: false }
 	await requireAuthUserId()
+	// 不可用 maybeSingle：uni 适配器 0 行会抛 Cannot coerce...
 	const [likeRes, favRes] = await Promise.all([
-		supabase
-			.from('dish_likes')
-			.select('dish_id')
-			.eq('user_id', userId)
-			.eq('dish_id', dishId)
-			.maybeSingle(),
-		supabase
-			.from('favorites')
-			.select('dish_id')
-			.eq('user_id', userId)
-			.eq('dish_id', dishId)
-			.maybeSingle()
+		oneOrNull(
+			supabase.from('dish_likes').select('dish_id').eq('user_id', userId).eq('dish_id', dishId)
+		),
+		oneOrNull(
+			supabase.from('favorites').select('dish_id').eq('user_id', userId).eq('dish_id', dishId)
+		)
 	])
 	raise(likeRes.error, '读取点赞状态失败')
 	raise(favRes.error, '读取收藏状态失败')
@@ -170,27 +167,23 @@ export async function createDish(payload) {
 	const name = String(payload.name || '').trim()
 	if (!name) throw new Error('请填写菜名')
 	const snap = creatorSnapshot()
-	const { data, error } = await withReturning(
-		supabase.from('dishes').insert({
-			name,
-			image_url: payload.image_url || '',
-			use_default_image: payload.use_default_image !== false,
-			description: String(payload.description || '').trim(),
-			tutorial_reference: String(payload.tutorial_reference || '').trim(),
-			tutorial_platform: payload.tutorial_platform || '',
-			tutorial_platform_other: String(payload.tutorial_platform_other || '').trim(),
-			creator_id: userId,
-			creator_nickname_snapshot: snap.nickname,
-			creator_avatar_snapshot: snap.avatar
-		})
+	return oneRequired(
+		withReturning(
+			supabase.from('dishes').insert({
+				name,
+				image_url: payload.image_url || '',
+				use_default_image: payload.use_default_image !== false,
+				description: String(payload.description || '').trim(),
+				tutorial_reference: String(payload.tutorial_reference || '').trim(),
+				tutorial_platform: payload.tutorial_platform || '',
+				tutorial_platform_other: String(payload.tutorial_platform_other || '').trim(),
+				creator_id: userId,
+				creator_nickname_snapshot: snap.nickname,
+				creator_avatar_snapshot: snap.avatar
+			})
+		).select('*'),
+		'发布失败，请重新登录后再试'
 	)
-		.select('*')
-		.single()
-	raise(error, '发布菜品失败')
-	if (!data || !data.id) {
-		throw new Error('发布失败，请重新登录后再试')
-	}
-	return data
 }
 
 /**
@@ -202,22 +195,23 @@ export async function updateDish(dishId, payload) {
 	const userId = await requireAuthUserId()
 	const name = String(payload.name || '').trim()
 	if (!name) throw new Error('请填写菜名')
-	const { data, error } = await withReturning(
-		supabase.from('dishes').update({
-			name,
-			image_url: payload.image_url || '',
-			use_default_image: !!payload.use_default_image,
-			description: String(payload.description || '').trim(),
-			tutorial_reference: String(payload.tutorial_reference || '').trim(),
-			tutorial_platform: payload.tutorial_platform || '',
-			tutorial_platform_other: String(payload.tutorial_platform_other || '').trim(),
-			updated_at: new Date().toISOString()
-		})
+	const { data, error } = await oneOrNull(
+		withReturning(
+			supabase.from('dishes').update({
+				name,
+				image_url: payload.image_url || '',
+				use_default_image: !!payload.use_default_image,
+				description: String(payload.description || '').trim(),
+				tutorial_reference: String(payload.tutorial_reference || '').trim(),
+				tutorial_platform: payload.tutorial_platform || '',
+				tutorial_platform_other: String(payload.tutorial_platform_other || '').trim(),
+				updated_at: new Date().toISOString()
+			})
+		)
+			.eq('id', dishId)
+			.eq('creator_id', userId)
+			.select('*')
 	)
-		.eq('id', dishId)
-		.eq('creator_id', userId)
-		.select('*')
-		.maybeSingle()
 	raise(error, '保存菜品失败')
 	if (!data) throw new Error('只能修改自己上传的菜')
 	return data

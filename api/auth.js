@@ -6,7 +6,8 @@ import {
 	supabase,
 	FUNCTIONS_URL,
 	supabaseAnonKey,
-	supabaseUrl as SUPABASE_URL
+	supabaseUrl as SUPABASE_URL,
+	oneOrNull
 } from '@/utils/supabase.js'
 
 const SESSION_KEY = 'shop_session'
@@ -16,6 +17,8 @@ const PHONE_KEY = 'shop_phone'
 const LOGGED_IN_KEY = 'shop_logged_in'
 /** 访客浏览标记（未登录可看公开列表） */
 const GUEST_KEY = 'shop_guest'
+/** 登录成功后回跳地址（分享加入吃席等） */
+const PENDING_REDIRECT_KEY = 'shop_pending_redirect'
 /** access_token 过期前多久主动刷新（秒） */
 const REFRESH_AHEAD_SEC = 120
 
@@ -448,11 +451,12 @@ export async function refreshLocalProfile() {
 	try {
 		await restoreSession()
 		const authId = await resolveAuthId()
-		const { data, error } = await supabase
-			.from('profiles')
-			.select('id, phone, nickname, avatar_url, public_id, wechat_openid, updated_at')
-			.eq('id', authId)
-			.maybeSingle()
+		const { data, error } = await oneOrNull(
+			supabase
+				.from('profiles')
+				.select('id, phone, nickname, avatar_url, public_id, wechat_openid, updated_at')
+				.eq('id', authId)
+		)
 		if (error || !data) return getLocalProfile()
 
 		const prev = getLocalProfile() || {}
@@ -586,12 +590,30 @@ export function clearGuest() {
 }
 
 /**
+ * 记住登录后要去的页面（分享加入吃席等）
+ * @param {string} path 以 /pages 开头的路径，可带 query
+ */
+export function setPendingRedirect(path) {
+	const url = String(path || '').trim()
+	if (!url || url.indexOf('/pages/') !== 0) return
+	writeStorage(PENDING_REDIRECT_KEY, url)
+}
+
+/** 取出并清除待回跳地址 */
+export function consumePendingRedirect() {
+	const url = readStorage(PENDING_REDIRECT_KEY)
+	removeStorage(PENDING_REDIRECT_KEY)
+	return typeof url === 'string' && url.indexOf('/pages/') === 0 ? url : ''
+}
+
+/**
  * 需要登录才能继续：未登录则跳转登录页
- * @param {{ replace?: boolean }} [opts] replace=true 用 reLaunch
+ * @param {{ replace?: boolean, redirect?: string }} [opts] redirect=登录成功后回跳
  * @returns {boolean} 已登录返回 true
  */
 export function requireLogin(opts = {}) {
 	if (isLoggedIn()) return true
+	if (opts.redirect) setPendingRedirect(opts.redirect)
 	const url = '/pages/login/login'
 	if (opts.replace) {
 		uni.reLaunch({ url })

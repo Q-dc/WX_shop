@@ -2,7 +2,7 @@
  * 评论：吃席与菜品共用 comments 表
  * comment_count 由数据库触发器在插入时 +1
  */
-import { supabase, withReturning } from '@/utils/supabase.js'
+import { supabase, withReturning, oneRequired } from '@/utils/supabase.js'
 import { getLocalProfile, requireAuthUserId } from '@/api/auth.js'
 
 /**
@@ -41,19 +41,17 @@ export async function createComment(payload) {
 	if (!content) throw new Error('请先写点什么')
 	if (content.length > 200) throw new Error('评论最多 200 字')
 	const profile = getLocalProfile() || {}
-	const { data, error } = await withReturning(
-		supabase.from('comments').insert({
-			target_type: payload.targetType,
-			target_id: payload.targetId,
-			user_id: userId,
-			username_snapshot: profile.nickname || '微信用户',
-			avatar_snapshot: profile.avatar_url || '',
-			content
-		})
+	return oneRequired(
+		withReturning(
+			supabase.from('comments').insert({
+				target_type: payload.targetType,
+				target_id: payload.targetId,
+				user_id: userId,
+				username_snapshot: profile.nickname || '微信用户',
+				avatar_snapshot: profile.avatar_url || '',
+				content
+			})
+		).select('*'),
+		'评论失败，请重新登录后再试'
 	)
-		.select('*')
-		.single()
-	raise(error, '评论失败')
-	if (!data || !data.id) throw new Error('评论失败，请重新登录后再试')
-	return data
 }

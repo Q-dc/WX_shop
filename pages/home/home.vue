@@ -6,7 +6,7 @@
 			<view class="hero-img-wrap" :style="{ paddingRight: 0 }">
 				<image class="hero-img" src="/static/hero-food.png" mode="aspectFill" />
 			</view>
-
+ 
 			<view class="hero-inner" :style="{ paddingRight: headerPaddingRight + 'px' }">
 				<view class="brand-block">
 					<text class="brand">吃席啦</text>

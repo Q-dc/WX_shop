@@ -83,4 +83,34 @@ export function withReturning(builder) {
 	return builder
 }
 
+/**
+ * 安全取 0/1 行。uni 适配器的 maybeSingle===single，0 行会报
+ * “Cannot coerce the result to a single JSON object”
+ * @param {any} builder 已带过滤条件的查询构造器
+ */
+export async function oneOrNull(builder) {
+	if (builder && builder._headers) {
+		builder._headers.accept = 'application/json'
+	}
+	if (builder && typeof builder.limit === 'function') {
+		builder.limit(1)
+	}
+	const { data, error } = await builder
+	if (error) return { data: null, error }
+	const row = Array.isArray(data) ? data[0] || null : data || null
+	return { data: row, error: null }
+}
+
+/**
+ * 写入后回读一行；失败或空则抛错
+ * @param {any} builder withReturning(...).select(...)
+ * @param {string} fallback
+ */
+export async function oneRequired(builder, fallback) {
+	const { data, error } = await oneOrNull(builder)
+	if (error) throw new Error(error.message || fallback)
+	if (!data || !data.id) throw new Error(fallback)
+	return data
+}
+
 export default supabase
