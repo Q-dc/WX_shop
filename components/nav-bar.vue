@@ -18,6 +18,7 @@
 
 <script>
 import { getCapsuleSafeArea } from '@/utils/safe-area.js'
+import { goFallback } from '@/utils/nav.js'
 
 export default {
 	props: {
@@ -55,7 +56,7 @@ export default {
 		onBack() {
 			if (!this.showBack) return
 			uni.navigateBack({
-				fail: () => uni.reLaunch({ url: this.fallback })
+				fail: () => goFallback(this.fallback)
 			})
 		},
 		/** 点击右侧动作 */

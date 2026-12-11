@@ -155,7 +155,9 @@ export default {
 				clearCache(MENU_CACHE_KEY)
 				uni.showToast({ title: '已保存', icon: 'success' })
 				setTimeout(() => {
-					uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/profile/profile' }) })
+					uni.navigateBack({
+						fail: () => uni.reLaunch({ url: '/pages/profile/profile' })
+					})
 				}, 400)
 			} catch (e) {
 				uni.showToast({ title: e.message || '保存失败', icon: 'none', duration: 3000 })

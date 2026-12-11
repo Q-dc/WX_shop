@@ -73,7 +73,6 @@ import {
 	logout
 } from '@/api/auth.js'
 import { getCapsuleSafeArea } from '@/utils/safe-area.js'
-
 export default {
 	components: { TabBar },
 	data() {

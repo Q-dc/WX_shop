@@ -54,6 +54,29 @@ function creatorSnapshot() {
 }
 
 /**
+ * 首页 banner：只拉公开菜的封面 URL（轻量）
+ * @param {number} [limit]
+ * @returns {Promise<string[]>}
+ */
+export async function fetchHeroImageUrls(limit = 12) {
+	const size = Math.max(3, Math.min(Number(limit) || 12, 24))
+	// 多取一些再在本地滤空图（supabase-uni 过滤器能力有限）
+	const { data, error } = await supabase
+		.from('dishes')
+		.select('image_url, use_default_image')
+		.is('deleted_at', null)
+		.eq('is_public', true)
+		.eq('use_default_image', false)
+		.order('created_at', { ascending: false })
+		.range(0, size * 2 - 1)
+	raise(error, '加载封面失败')
+	return (data || [])
+		.map((d) => d && d.image_url)
+		.filter((url) => !!String(url || '').trim())
+		.slice(0, size)
+}
+
+/**
  * 菜单 / 用户主页菜品列表
  * @param {{ page?: number, pageSize?: number, keyword?: string, creatorId?: string, onlyPublic?: boolean, includePrivateOwn?: boolean }} opts
  */

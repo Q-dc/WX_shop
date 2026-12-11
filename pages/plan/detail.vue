@@ -117,6 +117,7 @@ import {
 import { fetchComments, createComment } from '@/api/comment.js'
 import { formatDiningTime, formatCommentTime, planItemCover } from '@/utils/format.js'
 import { withLoading } from '@/utils/loading.js'
+import { goTab } from '@/utils/nav.js'
 
 /** 头像底色 */
 const AVATAR_COLORS = ['#1244CC', '#E8332A', '#F5A623', '#2E7D32', '#6A1B9A', '#00838F']
@@ -146,7 +147,11 @@ export default {
 			/** 找不到 */
 			missing: false,
 			/** 撤菜中 */
-			removing: false
+			removing: false,
+			/** 是否已成功加载过当前席 */
+			loadedOnce: false,
+			/** 需要静默刷新（从加菜等写操作返回） */
+			needRefresh: false
 		}
 	},
 	computed: {
@@ -162,13 +167,21 @@ export default {
 	},
 	onLoad(query) {
 		this.planId = (query && query.id) || ''
+		this.loadedOnce = false
 	},
 	onShow() {
 		if (isLoggedIn()) ensureAuthReady().catch(() => {})
-		this.load()
+		const hasData = this.loadedOnce && this.plan && this.plan.id === this.planId
+		if (hasData && !this.needRefresh) {
+			// 同席再进：静默刷新，不挡界面
+			this.load({ silent: true, joinAfter: true })
+			return
+		}
+		this.needRefresh = false
+		this.load({ silent: false, joinAfter: true })
 	},
 	onPullDownRefresh() {
-		this.load(true)
+		this.load({ fromPull: true, joinAfter: true })
 	},
 	methods: {
 		/** 分享给微信好友（右上角菜单 + 按钮共用） */
@@ -226,10 +239,13 @@ export default {
 			this.joined = !!(uid && this.members.some((m) => m.user_id === uid))
 		},
 		/**
-		 * 加载详情、成员、菜和评论；登录后默认自动入席
-		 * @param {boolean} fromPull 是否来自下拉刷新
+		 * 加载详情：先出内容结束遮罩，再后台入席
+		 * @param {{ fromPull?: boolean, silent?: boolean, joinAfter?: boolean }} opts
 		 */
-		async load(fromPull) {
+		async load(opts = {}) {
+			const fromPull = !!opts.fromPull
+			const silent = !!opts.silent || fromPull
+			const joinAfter = opts.joinAfter !== false
 			if (!this.planId) {
 				this.missing = true
 				if (fromPull) uni.stopPullDownRefresh()
@@ -240,6 +256,7 @@ export default {
 				if (!plan) {
 					this.plan = null
 					this.missing = true
+					this.loadedOnce = false
 					return
 				}
 				this.missing = false
@@ -253,27 +270,32 @@ export default {
 				this.comments = comments
 				this.members = members
 				this.syncJoined()
-				// 进入席位默认加入（已在席 / 未登录 / 已删则跳过）
-				await this.ensureJoined()
+				this.loadedOnce = true
 			}
 			try {
-				if (fromPull) await run()
+				if (silent) await run()
 				else await withLoading(run)
 			} catch (e) {
 				uni.showToast({ title: e.message || '加载失败', icon: 'none' })
 			} finally {
 				if (fromPull) uni.stopPullDownRefresh()
 			}
+			// 遮罩结束后再入席，不挡首屏
+			if (joinAfter) this.ensureJoined()
 		},
-		/** 已登录且未在席上则自动加入 */
+		/** 已登录且未在席上则自动加入（不挡 UI） */
 		async ensureJoined() {
 			if (!isLoggedIn()) return
 			if (!this.plan || this.plan.status === 'deleted') return
 			if (this.joined || this.joining) return
 			this.joining = true
 			try {
-				await joinPlan(this.planId)
-				this.members = await fetchPlanMembers(this.planId)
+				const row = await joinPlan(this.planId, this.plan)
+				if (row && row.id && !row.already) {
+					this.members = this.members.concat([row])
+				} else {
+					this.members = await fetchPlanMembers(this.planId)
+				}
 				this.syncJoined()
 			} catch (e) {
 				// 自动加入失败不打断浏览，仍可手动点加入
@@ -288,8 +310,12 @@ export default {
 			if (this.joining || this.joined) return
 			this.joining = true
 			try {
-				await joinPlan(this.planId)
-				this.members = await fetchPlanMembers(this.planId)
+				const row = await joinPlan(this.planId, this.plan)
+				if (row && row.id && !row.already) {
+					this.members = this.members.concat([row])
+				} else {
+					this.members = await fetchPlanMembers(this.planId)
+				}
 				this.syncJoined()
 				uni.showToast({ title: '已加入', icon: 'success' })
 			} catch (e) {
@@ -307,13 +333,13 @@ export default {
 				success: async (res) => {
 					if (!res.confirm) return
 					try {
-						await leavePlan(this.planId)
-						this.members = await fetchPlanMembers(this.planId)
-						this.syncJoined()
+						await leavePlan(this.planId, this.plan)
+						this.joined = false
+						this.members = this.members.filter((m) => m.user_id !== getAuthUserId())
 						uni.showToast({ title: '已退出', icon: 'none' })
 						setTimeout(() => {
 							uni.navigateBack({
-								fail: () => uni.reLaunch({ url: '/pages/home/home' })
+								fail: () => goTab('/pages/home/home')
 							})
 						}, 400)
 					} catch (e) {
@@ -332,9 +358,10 @@ export default {
 			if (!item.dish_id) return
 			uni.navigateTo({ url: '/pages/dish/detail?id=' + item.dish_id })
 		},
-		/** 去加菜 */
+		/** 去加菜（返回后静默刷新） */
 		onAdd() {
 			if (!requireLogin({ redirect: '/pages/plan/detail?id=' + this.planId })) return
+			this.needRefresh = true
 			uni.navigateTo({ url: '/pages/plan/select-dishes?mode=add&planId=' + this.planId })
 		},
 		/** 确认后撤下一道菜 */
@@ -422,7 +449,7 @@ export default {
 						await softDeletePlan(this.planId)
 						uni.showToast({ title: '已删除', icon: 'success' })
 						setTimeout(() => {
-							uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/home/home' }) })
+							uni.navigateBack({ fail: () => goTab('/pages/home/home') })
 						}, 400)
 					} catch (e) {
 						uni.showToast({ title: e.message || '删除失败', icon: 'none' })

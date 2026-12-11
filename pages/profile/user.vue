@@ -74,10 +74,7 @@ export default {
 		this.userId = (query && query.id) || ''
 		// 点自己头像则进「我的」
 		if (this.userId && this.userId === getAuthUserId()) {
-			uni.redirectTo({
-				url: '/pages/profile/profile',
-				fail: () => uni.reLaunch({ url: '/pages/profile/profile' })
-			})
+			uni.reLaunch({ url: '/pages/profile/profile' })
 			return
 		}
 		this.load()

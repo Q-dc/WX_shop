@@ -4,6 +4,7 @@
 import { supabase, withReturning, oneOrNull, oneRequired } from '@/utils/supabase.js'
 import { getAuthUserId, getLocalProfile, requireAuthUserId } from '@/api/auth.js'
 import { startOfTodayISO } from '@/utils/format.js'
+import { clearCache, HOME_CACHE_KEY } from '@/utils/cache.js'
 
 /** 每页条数 */
 export const PAGE_SIZE = 20
@@ -58,7 +59,7 @@ export function clearPlanDraft() {
 }
 
 /**
- * 为计划列表附上菜品圆图预览（每席最多 6 道）
+ * 为计划列表附上菜品圆图预览（每席最多 6 道，字段精简）
  * @param {Array<object>} plans
  */
 async function attachDishPreviews(plans) {
@@ -69,7 +70,7 @@ async function attachDishPreviews(plans) {
 	const { data, error } = await supabase
 		.from('plan_items')
 		.select(
-			'id, plan_id, dish_id, dish_name_snapshot, dish_image_snapshot, created_at, dishes:dishes!plan_items_dish_id_fkey(id, name, image_url, use_default_image)'
+			'plan_id, dish_image_snapshot, created_at, dishes:dishes!plan_items_dish_id_fkey(image_url, use_default_image)'
 		)
 		.in('plan_id', ids)
 		.order('created_at', { ascending: true })
@@ -97,27 +98,24 @@ export async function fetchActivePlans(opts = {}) {
 	// 未登录：首页不展示他人席
 	if (!userId) return { list: [], hasMore: false }
 
-	// 仍在成员表的席（退出后删行，首页即消失）
-	const { data: memberships, error: memErr } = await supabase
-		.from('plan_members')
-		.select('plan_id')
-		.eq('user_id', userId)
-	raise(memErr, '加载吃席失败')
-
-	// 兼容旧数据：自己发起的也算（supabase-uni 无 .or，分两次再合并 id）
-	const { data: owned, error: ownedErr } = await supabase
-		.from('meal_plans')
-		.select('id')
-		.eq('creator_id', userId)
-		.eq('status', 'active')
-		.gte('dining_time', startOfTodayISO())
-	raise(ownedErr, '加载吃席失败')
+	// 成员席 + 自己发起的并行拉取（supabase-uni 无 .or）
+	const [memRes, ownedRes] = await Promise.all([
+		supabase.from('plan_members').select('plan_id').eq('user_id', userId),
+		supabase
+			.from('meal_plans')
+			.select('id')
+			.eq('creator_id', userId)
+			.eq('status', 'active')
+			.gte('dining_time', startOfTodayISO())
+	])
+	raise(memRes.error, '加载吃席失败')
+	raise(ownedRes.error, '加载吃席失败')
 
 	const idMap = {}
-	;(memberships || []).forEach((m) => {
+	;(memRes.data || []).forEach((m) => {
 		if (m && m.plan_id) idMap[m.plan_id] = true
 	})
-	;(owned || []).forEach((p) => {
+	;(ownedRes.data || []).forEach((p) => {
 		if (p && p.id) idMap[p.id] = true
 	})
 	const planIds = Object.keys(idMap)
@@ -219,6 +217,7 @@ export async function createPlan(payload) {
 			raise(memErr, '写入席成员失败')
 		}
 	}
+	clearCache(HOME_CACHE_KEY)
 	return plan
 }
 
@@ -241,6 +240,7 @@ export async function softDeletePlan(planId) {
 	)
 	raise(error, '删除失败')
 	if (!data) throw new Error('没有权限删除这场吃席')
+	clearCache(HOME_CACHE_KEY)
 	return data
 }
 
@@ -316,10 +316,11 @@ export async function isPlanMember(planId) {
 /**
  * 登录后加入吃席（重复加入视为成功）
  * @param {string} planId
+ * @param {object} [knownPlan] 详情页已拉到的 plan，避免二次请求
  */
-export async function joinPlan(planId) {
+export async function joinPlan(planId, knownPlan) {
 	const userId = await requireAuthUserId()
-	const plan = await fetchPlan(planId)
+	const plan = knownPlan && knownPlan.id === planId ? knownPlan : await fetchPlan(planId)
 	if (!plan || plan.status !== 'active') throw new Error('这场吃席不存在或已结束')
 	const snap = creatorSnapshot()
 	const { data, error } = await oneOrNull(
@@ -340,16 +341,18 @@ export async function joinPlan(planId) {
 		}
 		raise(error, '加入失败')
 	}
+	clearCache(HOME_CACHE_KEY)
 	return data || { already: true }
 }
 
 /**
  * 退出吃席（发起人不可退，需删席）
  * @param {string} planId
+ * @param {object} [knownPlan] 详情页已有 plan 时可传入
  */
-export async function leavePlan(planId) {
+export async function leavePlan(planId, knownPlan) {
 	const userId = await requireAuthUserId()
-	const plan = await fetchPlan(planId)
+	const plan = knownPlan && knownPlan.id === planId ? knownPlan : await fetchPlan(planId)
 	if (plan && plan.creator_id === userId) {
 		throw new Error('发起人不能退出，可删除这场吃席')
 	}
@@ -359,4 +362,5 @@ export async function leavePlan(planId) {
 		.eq('plan_id', planId)
 		.eq('user_id', userId)
 	raise(error, '退出失败')
+	clearCache(HOME_CACHE_KEY)
 }

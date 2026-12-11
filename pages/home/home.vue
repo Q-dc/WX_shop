@@ -87,10 +87,17 @@ import PlanCard from '@/components/plan-card.vue'
 import EmptyState from '@/components/empty-state.vue'
 import { ensureAuthReady, isLoggedIn, isGuest, requireLogin } from '@/api/auth.js'
 import { fetchActivePlans } from '@/api/plan.js'
-import { fetchDishes } from '@/api/dish.js'
+import { fetchHeroImageUrls } from '@/api/dish.js'
 import { getCapsuleSafeArea } from '@/utils/safe-area.js'
 import { withLoading } from '@/utils/loading.js'
-import { readCache, writeCache, HOME_CACHE_KEY } from '@/utils/cache.js'
+import {
+	readCache,
+	writeCache,
+	HOME_CACHE_KEY,
+	HERO_CACHE_KEY,
+	HOME_CACHE_TTL,
+	HERO_CACHE_TTL
+} from '@/utils/cache.js'
 
 /** 默认头图 */
 const DEFAULT_HERO = '/static/hero-food.png'
@@ -156,7 +163,9 @@ export default {
 			/** 是否还有下一页 */
 			hasMore: true,
 			/** 列表请求中 */
-			loading: false
+			loading: false,
+			/** 上次列表拉取时间戳，短时跳过 */
+			lastFetchAt: 0
 		}
 	},
 	onShow() {
@@ -168,18 +177,19 @@ export default {
 		this.headerPaddingTop = safe.headerPaddingTop
 		this.headerPaddingRight = safe.headerPaddingRight
 		this.heroHeight = 300 + Math.max(0, safe.headerPaddingTop - 20)
-		if (!this.plans.length) {
-			const cached = readCache(HOME_CACHE_KEY)
-			if (cached && cached.length) this.plans = cached
-		}
+		const cached = readCache(HOME_CACHE_KEY, { maxAgeMs: HOME_CACHE_TTL })
+		if (!this.plans.length && cached && cached.length) this.plans = cached
 		if (isLoggedIn()) {
 			ensureAuthReady().catch(() => {})
 		}
-		this.loadHeroImages()
+		this.loadHeroImages(false)
+		// 短时内重复进入可跳过；缓存被席变更清掉后必须重拉
+		const fresh = this.lastFetchAt && Date.now() - this.lastFetchAt < 45000
+		if (fresh && this.plans.length && cached) return
 		this.reload(!!this.plans.length)
 	},
 	onPullDownRefresh() {
-		this.loadHeroImages()
+		this.loadHeroImages(true)
 		this.reload(true)
 	},
 	onReachBottom() {
@@ -200,22 +210,36 @@ export default {
 		},
 		/**
 		 * 用公开上传的美食图随机填右上角（最多 3 张）
+		 * @param {boolean} force 下拉刷新时强制重拉
 		 */
-		async loadHeroImages() {
+		async loadHeroImages(force) {
 			try {
-				const res = await fetchDishes({ onlyPublic: true, page: 0, pageSize: 40 })
-				const urls = (res.list || [])
-					.filter((d) => d && d.image_url && !d.use_default_image)
-					.map((d) => d.image_url)
+				if (!force) {
+					const cached = readCache(HERO_CACHE_KEY, { maxAgeMs: HERO_CACHE_TTL })
+					if (cached && cached.length) {
+						this.applyHeroImages(cached)
+						return
+					}
+				}
+				const urls = await fetchHeroImageUrls(12)
 				const picked = shuffle(urls).slice(0, 3)
 				while (picked.length < 3) picked.push(DEFAULT_HERO)
-				this.heroSlides = HERO_COPY.map((copy, i) => ({
-					...copy,
-					image: picked[i] || DEFAULT_HERO
-				}))
+				writeCache(HERO_CACHE_KEY, picked)
+				this.applyHeroImages(picked)
 			} catch (e) {
-				this.heroSlides = HERO_COPY.map((copy) => ({ ...copy, image: DEFAULT_HERO }))
+				this.applyHeroImages([DEFAULT_HERO, DEFAULT_HERO, DEFAULT_HERO])
 			}
+		},
+		/**
+		 * 把图填进三屏文案
+		 * @param {string[]} images
+		 */
+		applyHeroImages(images) {
+			const imgs = images && images.length ? images : [DEFAULT_HERO]
+			this.heroSlides = HERO_COPY.map((copy, i) => ({
+				...copy,
+				image: imgs[i % imgs.length] || DEFAULT_HERO
+			}))
 		},
 		/** 重新拉第一页 */
 		async reload(silent) {
@@ -225,6 +249,27 @@ export default {
 		loadMore() {
 			if (this.loading || !this.hasMore) return
 			this.fetchPage(this.page + 1, false, true)
+		},
+		/**
+		 * 按 id 合并列表，减少圆图闪动
+		 * @param {Array} prev
+		 * @param {Array} next
+		 */
+		mergePlans(prev, next) {
+			const map = {}
+			;(prev || []).forEach((p) => {
+				if (p && p.id) map[p.id] = p
+			})
+			return (next || []).map((row) => {
+				const old = map[row.id]
+				if (!old) return row
+				return {
+					...row,
+					preview_items: row.preview_items && row.preview_items.length
+						? row.preview_items
+						: old.preview_items
+				}
+			})
 		},
 		/**
 		 * 拉取一页吃席
@@ -237,9 +282,10 @@ export default {
 			this.loading = true
 			const run = async () => {
 				const res = await fetchActivePlans({ page })
-				this.plans = reset ? res.list : this.plans.concat(res.list)
+				this.plans = reset ? this.mergePlans(this.plans, res.list) : this.plans.concat(res.list)
 				this.page = page
 				this.hasMore = res.hasMore
+				this.lastFetchAt = Date.now()
 				if (reset) writeCache(HOME_CACHE_KEY, this.plans)
 			}
 			try {

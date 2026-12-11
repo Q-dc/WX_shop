@@ -62,7 +62,7 @@ import { ensureAuthReady, isLoggedIn, isGuest, requireLogin } from '@/api/auth.j
 import { fetchDishes, likeDish, unlikeDish, favoriteDish, unfavoriteDish } from '@/api/dish.js'
 import { getCapsuleSafeArea } from '@/utils/safe-area.js'
 import { withLoading } from '@/utils/loading.js'
-import { readCache, writeCache, MENU_CACHE_KEY } from '@/utils/cache.js'
+import { readCache, writeCache, MENU_CACHE_KEY, MENU_CACHE_TTL } from '@/utils/cache.js'
 
 export default {
 	components: { TabBar, DishCard, EmptyState },
@@ -91,7 +91,9 @@ export default {
 			/** 本地收藏态 dishId → bool */
 			favMap: {},
 			/** 防连点 */
-			busyMap: {}
+			busyMap: {},
+			/** 上次拉取时间 */
+			lastFetchAt: 0
 		}
 	},
 	onShow() {
@@ -103,11 +105,12 @@ export default {
 		this.headerPaddingTop = safe.headerPaddingTop
 		this.headerPaddingRight = safe.headerPaddingRight
 		this.navBarHeight = safe.navBarHeight
-		if (!this.keyword && !this.dishes.length) {
-			const cached = readCache(MENU_CACHE_KEY)
-			if (cached && cached.length) this.dishes = cached
-		}
+		const cached =
+			!this.keyword ? readCache(MENU_CACHE_KEY, { maxAgeMs: MENU_CACHE_TTL }) : null
+		if (!this.keyword && !this.dishes.length && cached && cached.length) this.dishes = cached
 		if (isLoggedIn()) ensureAuthReady().catch(() => {})
+		const fresh = this.lastFetchAt && Date.now() - this.lastFetchAt < 45000
+		if (fresh && this.dishes.length && !this.keyword && cached) return
 		this.reload(!!this.dishes.length)
 	},
 	onPullDownRefresh() {
@@ -146,6 +149,7 @@ export default {
 				this.dishes = reset ? res.list : this.dishes.concat(res.list)
 				this.page = page
 				this.hasMore = res.hasMore
+				this.lastFetchAt = Date.now()
 				if (reset && !this.keyword) writeCache(MENU_CACHE_KEY, this.dishes)
 			}
 			try {
