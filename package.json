@@ -1,0 +1,19 @@
+{
+	"name": "wx-shop",
+	"version": "1.0.0",
+	"description": "吃席啦 - 微信小程序吃席计划与菜品分享",
+	"main": "main.js",
+	"scripts": {
+		"test": "echo \"Error: no test specified\" && exit 1"
+	},
+	"keywords": [],
+	"author": "",
+	"license": "ISC",
+	"dependencies": {
+		"@supabase-uni/supabase-js": "npm:supabase-uniapp-adapter@0.1.5"
+	},
+	"devDependencies": {
+		"sass": "^1.84.0",
+		"sass-loader": "^10.5.2"
+	}
+}

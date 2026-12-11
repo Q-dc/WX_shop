@@ -1,0 +1,46 @@
+<script>
+import { ensureAuthReady, isLoggedIn } from '@/api/auth.js'
+
+export default {
+	async onLaunch() {
+		console.log('吃席啦')
+		// 启动立刻挂 token；临近过期后台续签，不挡页面
+		if (isLoggedIn()) {
+			try {
+				await ensureAuthReady()
+			} catch (e) {
+				console.warn('[app] 恢复会话失败', e)
+			}
+		}
+	},
+	async onShow() {
+		if (!isLoggedIn()) return
+		try {
+			await ensureAuthReady()
+		} catch (e) {}
+	}
+}
+</script>
+
+<style>
+page {
+	background-color: #f9f8f2;
+	color: #0f1a3d;
+	min-height: 100%;
+	font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
+}
+
+button {
+	margin: 0;
+	padding: 0;
+}
+
+button::after {
+	border: none;
+}
+
+/* 微信原生 input 默认易被 padding 压扁，统一用固定行高 */
+input {
+	box-sizing: border-box;
+}
+</style>

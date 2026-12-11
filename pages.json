@@ -1,0 +1,119 @@
+{
+	"pages": [
+		{
+			"path": "pages/login/login",
+			"style": {
+				"navigationStyle": "custom",
+				"navigationBarTitleText": "登录"
+			}
+		},
+		{
+			"path": "pages/home/home",
+			"style": {
+				"navigationStyle": "custom",
+				"navigationBarTitleText": "吃席",
+				"enablePullDownRefresh": true,
+				"backgroundTextStyle": "dark",
+				"onReachBottomDistance": 80
+			}
+		},
+		{
+			"path": "pages/menu/menu",
+			"style": {
+				"navigationStyle": "custom",
+				"navigationBarTitleText": "菜单",
+				"enablePullDownRefresh": true,
+				"backgroundTextStyle": "dark",
+				"onReachBottomDistance": 80
+			}
+		},
+		{
+			"path": "pages/profile/profile",
+			"style": {
+				"navigationStyle": "custom",
+				"navigationBarTitleText": "我的"
+			}
+		},
+		{
+			"path": "pages/profile/edit",
+			"style": {
+				"navigationStyle": "custom",
+				"navigationBarTitleText": "编辑资料"
+			}
+		},
+		{
+			"path": "pages/profile/my-plans",
+			"style": {
+				"navigationStyle": "custom",
+				"navigationBarTitleText": "我的吃席",
+				"enablePullDownRefresh": true,
+				"backgroundTextStyle": "dark"
+			}
+		},
+		{
+			"path": "pages/profile/my-favorites",
+			"style": {
+				"navigationStyle": "custom",
+				"navigationBarTitleText": "我的收藏",
+				"enablePullDownRefresh": true,
+				"backgroundTextStyle": "dark"
+			}
+		},
+		{
+			"path": "pages/profile/my-uploads",
+			"style": {
+				"navigationStyle": "custom",
+				"navigationBarTitleText": "我上传的菜",
+				"enablePullDownRefresh": true,
+				"backgroundTextStyle": "dark"
+			}
+		},
+		{
+			"path": "pages/plan/create",
+			"style": {
+				"navigationStyle": "custom",
+				"navigationBarTitleText": "发起吃席"
+			}
+		},
+		{
+			"path": "pages/plan/select-dishes",
+			"style": {
+				"navigationStyle": "custom",
+				"navigationBarTitleText": "选择菜品",
+				"onReachBottomDistance": 80
+			}
+		},
+		{
+			"path": "pages/plan/detail",
+			"style": {
+				"navigationStyle": "custom",
+				"navigationBarTitleText": "吃席详情"
+			}
+		},
+		{
+			"path": "pages/dish/detail",
+			"style": {
+				"navigationStyle": "custom",
+				"navigationBarTitleText": "菜品"
+			}
+		},
+		{
+			"path": "pages/dish/edit",
+			"style": {
+				"navigationStyle": "custom",
+				"navigationBarTitleText": "上传菜品"
+			}
+		}
+	],
+	"globalStyle": {
+		"navigationBarTextStyle": "black",
+		"navigationBarTitleText": "吃席啦",
+		"navigationBarBackgroundColor": "#F9F8F2",
+		"backgroundColor": "#F9F8F2",
+		"backgroundTextStyle": "dark",
+		"mp-weixin": {
+			"enableShareAppMessage": true,
+			"enableShareTimeline": true
+		}
+	}
+}
